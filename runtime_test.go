@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -17,7 +20,8 @@ func TestRuntimeEvidence(t *testing.T) {
 	if err != nil || missing != 1 || len(lines) != 0 {
 		t.Fatalf("joined unrelated traces %v %v", lines, err)
 	}
-	if _, _, err := observations([]byte(strings.Replace(trace, "0000000000000002", "0000000000000001", 1))); err == nil {
+	duplicate := strings.Replace(trace, `"spans":[`, `"spans":[{"traceId":"11111111111111111111111111111111","spanId":"0000000000000002","parentSpanId":"0000000000000001"},`, 1)
+	if _, _, err := observations([]byte(duplicate)); err == nil {
 		t.Fatal("accepted ambiguous span")
 	}
 }
@@ -94,9 +98,69 @@ func TestSelfControls(t *testing.T) {
 		t.Fatal("disputed control received credit")
 	}
 	r.Gaps = nil
-	r.Findings[0].File = "example-B"
+	r.Findings[0].check.Issue = "SUPPORTED Verified"
+	extra := r.Findings[0]
+	extra.File = "example-B"
+	r.Findings = append(r.Findings, extra)
 	scoreControls(&r)
-	if len(r.Gaps) != 1 || !strings.Contains(r.Gaps[0], "supported counterexample=false, unexpected observation=true") {
-		t.Fatal("miss and false positive went unnoticed")
+	if len(r.Gaps) != 1 || !strings.Contains(r.Gaps[0], "supported counterexample=true, unexpected observation=true") {
+		t.Fatal("false positive went unnoticed")
 	}
+	r.Gaps = nil
+	r.Findings = r.Findings[:1]
+	scoreControls(&r)
+	if len(r.Gaps) != 1 || !strings.Contains(r.Gaps[0], "claude controls") {
+		t.Fatal("miss went unnoticed")
+	}
+}
+
+func TestTracePrivacyAndPercentile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "input.json")
+	var spans []string
+	for n := 1; n <= 21; n++ {
+		timing := ""
+		if n <= 20 {
+			timing = fmt.Sprintf(`,"startTimeUnixNano":"0","endTimeUnixNano":"%d"`, n*1000000)
+		}
+		spans = append(spans, fmt.Sprintf(`{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"%016x","parentSpanId":"bbbbbbbbbbbbbbbb","name":"PRIVATE_NAME","attributes":[{"key":"detail","value":{"stringValue":"PRIVATE_ATTR"}}]%s}`, n, timing))
+	}
+	data := `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"caller"}}]},"scopeSpans":[{"spans":[{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb"}]}]},{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"worker"}}]},"scopeSpans":[{"spans":[` + strings.Join(spans, ",") + `]}]}]}`
+	if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var inv inventory
+	if err := inv.readTraces(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.system(systemConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := (options{refresh: true}).tasks(inv, "")
+	if err != nil || len(tasks) == 0 {
+		t.Fatal(err)
+	}
+	check := func(text string) {
+		t.Helper()
+		if !strings.Contains(text, "21 spans, 0 errors, p95 19.00 ms (20 timed)") {
+			t.Fatal("missing p95 or untimed span")
+		}
+		for _, secret := range []string{"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "PRIVATE_NAME", "PRIVATE_ATTR"} {
+			if strings.Contains(text, secret) {
+				t.Fatal("trace data escaped")
+			}
+		}
+	}
+	for _, task := range tasks {
+		check(task.prompt)
+	}
+	out := filepath.Join(dir, "report.json")
+	if err := (report{}).export(inv, nil, out, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(string(raw))
 }

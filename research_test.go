@@ -82,10 +82,16 @@ func TestPaperScopeAndReplay(t *testing.T) {
 	calls := 0
 	client := &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
 		calls++
+		if !strings.Contains(req.URL.Query().Get("filter"), "from-pub-date:"+time.Now().UTC().AddDate(-5, 0, 0).Format("2006-01")+"-01") {
+			t.Fatal(req.URL)
+		}
 		if req.URL.Host != "api.crossref.org" || req.URL.Query().Get("query.title") != "mutation testing" || req.Body != nil {
 			t.Fatal(req.URL)
 		}
 		body := `{"message":{"items":[{"title":["Mutation testing in practice"],"DOI":"10.1234/paper","abstract":"limited sample"},{"title":["Unrelated"],"DOI":"10.1234/wrong","abstract":"irrelevant"}]}}`
+		if calls > 1 {
+			body = strings.Replace(body, "limited sample", "revised sample", 1)
+		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	o := options{cache: t.TempDir(), plan: true}
@@ -97,5 +103,13 @@ func TestPaperScopeAndReplay(t *testing.T) {
 		if err != nil || len(links) != 1 || links[0] != "https://doi.org/10.1234/paper" || !strings.Contains(text, "limited sample") || strings.Contains(text, "irrelevant") || calls != 1 {
 			t.Fatalf("%v %v %s", err, links, text)
 		}
+	}
+	if _, _, err := o.papers(t.Context(), "mutation testing", 0, client); err == nil || calls != 1 {
+		t.Fatal("stale offline data")
+	}
+	o.plan = false
+	refreshed, _, err := o.papers(t.Context(), "mutation testing", 0, client)
+	if err != nil || calls != 2 || !strings.Contains(refreshed, "revised sample") {
+		t.Fatal("did not refresh expired evidence")
 	}
 }
