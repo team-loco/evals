@@ -1,0 +1,215 @@
+package main
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+)
+
+const maxBytes = 128 * 1024
+
+func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	if err := run(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
+	profile := flag.String("profile", "", "plain text review objectives")
+	prices := flag.String("rates", "", "JSON model rates in USD per million tokens")
+	retry := flag.Bool("retry", false, "retry a failed review once, recording both attempts")
+	exe := flag.String("acpx", "node_modules/.bin/acpx", "path to the installed acpx executable")
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	var opts options
+	flag.StringVar(&opts.cache, "cache", filepath.Join(cache, "team-loco", "evals"), "private result and research cache directory")
+	flag.BoolVar(&opts.plan, "plan", false, "list committed inputs and maximum calls without network or model use")
+	flag.BoolVar(&opts.batch, "batch", false, "process a bounded part of the queue and mark the remainder pending")
+	flag.BoolVar(&opts.refresh, "refresh", false, "rerun reviewers, replacing previous results on success")
+	flag.IntVar(&opts.limit, "max-calls", 12, "hard cap including optional retries")
+	flag.StringVar(&opts.epoch, "epoch", "", "invalidation label for model or operating assumptions")
+	flag.DurationVar(&opts.ttl, "ttl", 30*24*time.Hour, "maximum result age")
+	projects := flag.String("research", "", "comma-separated public GitHub projects, owner/repo")
+	fetch := flag.Bool("fetch-research", false, "refresh public references without reviewing code")
+	researchTTL := flag.Duration("research-ttl", 7*24*time.Hour, "maximum age of public evidence")
+	flag.Parse()
+	if *fetch && (*projects == "" || opts.plan || flag.NArg() != 0) {
+		return errors.New("use -fetch-research with -research and no inputs or -plan")
+	}
+	if *fetch {
+		*researchTTL = 0
+	}
+	if !*fetch && flag.NArg() == 0 {
+		return errors.New("usage: evals [flags] file-or-git-root ...")
+	}
+	if opts.batch && (opts.refresh || opts.ttl == 0) {
+		return errors.New("-batch requires reusable cached results")
+	}
+	if opts.ttl < 0 || *researchTTL < 0 || opts.limit < 0 || opts.cache == "" {
+		return errors.New("invalid limits or cache path")
+	}
+	refs, err := opts.research(ctx, *projects, *researchTTL, researchClient())
+	if err != nil {
+		return err
+	}
+	contextData, links, err := referenceContext(refs)
+	if err != nil {
+		return err
+	}
+	if *fetch {
+		for _, link := range links {
+			fmt.Println(link)
+		}
+		return nil
+	}
+	bin, err := filepath.Abs(*exe)
+	if err != nil {
+		return err
+	}
+	rates, err := readRates(*prices)
+	if err != nil {
+		return err
+	}
+	goal := "Assess whether the design is necessary, reliable and resource efficient."
+	if *profile != "" {
+		data, err := os.ReadFile(*profile)
+		if err != nil {
+			return err
+		}
+		goal = string(data)
+	}
+	opts.bin, opts.retry, opts.goal = bin, *retry, goal
+	if len(goal) > maxBytes {
+		return errors.New("profile exceeds 128 KiB")
+	}
+	inv, err := discover(ctx, flag.Args())
+	if err != nil {
+		return err
+	}
+	if opts.plan {
+		inv.plan(os.Stdout)
+	}
+	tasks, err := opts.tasks(inv, contextData)
+	if err != nil {
+		return err
+	}
+	combined := report{Gaps: inv.gaps, units: len(inv.units), excluded: inv.excluded, snapshots: inv.snapshots, links: links}
+	if err := opts.evaluate(ctx, tasks, &combined); err != nil {
+		return err
+	}
+	if opts.plan {
+		return nil
+	}
+	if err := combined.print(os.Stdout, rates); err != nil {
+		return err
+	}
+	if len(combined.Gaps) > 0 {
+		return errors.New("partial evaluation")
+	}
+	return nil
+}
+
+func readRates(path string) (map[string]rate, error) {
+	if path == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var raw map[string]map[string]*float64
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	rates := make(map[string]rate)
+	for model, m := range raw {
+		for _, key := range []string{"input", "read", "write", "output"} {
+			if v, ok := m[key]; !ok || v == nil || *v < 0 || len(m) != 4 {
+				return nil, fmt.Errorf("invalid rate card for %s", model)
+			}
+		}
+		rates[model] = rate{*m["input"], *m["read"], *m["write"], *m["output"]}
+	}
+	return rates, nil
+}
+
+func (a *attempt) execute(parent context.Context, bin, prompt string, sources map[string][]string) (findings []finding, err error) {
+	dir, err := os.MkdirTemp("", "evals-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--format", "json", "--json-strict", "--no-fs", "--no-terminal", "--deny-all", "--allowed-tools", "", "--timeout", "270", a.Provider, "exec")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(prompt)
+	cmd.WaitDelay = 5 * time.Second
+	stream, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	text, parseErr := a.consumeBounded(stream, 32<<20)
+	if parseErr != nil {
+		cancel()
+	}
+	if err := cmd.Wait(); err != nil {
+		return nil, errors.Join(parseErr, err)
+	}
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	return validate(text, sources)
+}
+
+func validate(text string, sources map[string][]string) ([]finding, error) {
+	var result review
+	if json.Unmarshal([]byte(text), &result, json.RejectUnknownMembers(true)) != nil || result.Findings == nil {
+		return nil, errors.New("invalid findings JSON")
+	}
+	for _, f := range result.Findings {
+		lines := sources[f.File]
+		if f.Line < 1 || f.Line > len(lines) || !meaningfulQuote(f.Quote) || !strings.Contains(lines[f.Line-1], f.Quote) {
+			return nil, errors.New("source evidence did not match")
+		}
+		switch f.Severity {
+		case "P0", "P1", "P2", "P3":
+		default:
+			return nil, errors.New("invalid severity")
+		}
+		if strings.TrimSpace(f.Issue) == "" {
+			return nil, errors.New("empty issue")
+		}
+	}
+	return result.Findings, nil
+}
+
+func meaningfulQuote(s string) bool {
+	count := 0
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			count++
+		}
+		if count >= 3 {
+			return true
+		}
+	}
+	return false
+}

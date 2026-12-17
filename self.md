@@ -1,0 +1,1 @@
+Evaluate this evaluator. Prioritize silent omissions, unsupported evidence, incorrect usage accounting and false success. Review only the two most consequential confirmed failures, or fewer if unwarranted. Do not flag speculative or cosmetic issues.

@@ -1,0 +1,4 @@
+The release contract requires every required check to succeed.
+checks = [passed, failed]
+if any(checks):
+    publish_success()
