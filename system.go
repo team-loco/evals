@@ -179,6 +179,9 @@ func (inv *inventory) system(config systemConfig) error {
 					producers = append(producers, name)
 				}
 			}
+			if strings.HasPrefix(imp, "npm:") {
+				inv.gaps = append(inv.gaps, root+" -> "+dest+" via "+imp+" compares manifests only. Declare a journey for runtime call sites.")
+			}
 			inv.boundary(root+" -> "+dest+" via "+imp, files, m.imports[imp], producers)
 		}
 	}

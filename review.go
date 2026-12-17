@@ -221,7 +221,11 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 		return fmt.Errorf("plan needs up to %d provider calls, exceeds -max-calls %d", calls, o.limit)
 	}
 	if deferred > 0 {
-		r.Gaps = append(r.Gaps, fmt.Sprintf("%d pending reviews. Repeat with the same inputs to continue.", deferred))
+		hint := "Repeat with the same inputs to continue."
+		if o.refresh || o.ttl == 0 || o.limit < cost {
+			hint = "Enable cache reuse or increase -max-calls to finish the remaining work."
+		}
+		r.Gaps = append(r.Gaps, fmt.Sprintf("%d pending reviews. %s", deferred, hint))
 	}
 	tasks = scheduled
 	results := make([]report, len(tasks))

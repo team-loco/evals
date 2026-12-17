@@ -17,9 +17,9 @@ func TestSystemConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	need := map[string]string{"boundary": "example.com/service/pkg", "journey": "deployment.version", "topology": "client", "database": "CREATE INDEX", "web": "deployment.version", "isolation": "package pkg"}
+	need := map[string]string{"boundary": "example.com/service/pkg", "journey": "deployment.version", "topology": "client -> server via go:example.com/service/pkg", "database": "CREATE INDEX", "web": "deployment.version", "isolation": "package pkg"}
 	for _, task := range tasks {
-		if val, ok := need[task.role]; ok && strings.Contains(task.prompt, val) {
+		if val, ok := need[task.role]; ok && strings.Contains(strings.ReplaceAll(task.prompt, `\u003e`, ">"), val) {
 			if (task.role == "boundary" || task.role == "journey") && !strings.Contains(task.prompt, "type Deployment") {
 				t.Errorf("missing producer for %s", task.role)
 			}
@@ -32,4 +32,23 @@ func TestSystemConnections(t *testing.T) {
 	if err := (&inventory{units: []*unit{a}}).system(systemConfig{Flows: map[string][]string{"missing": {"client/*.tsx", "server/*.go"}}}); err == nil {
 		t.Fatal("silently skipped flow endpoint")
 	}
+}
+
+func TestManifestOnlyBoundary(t *testing.T) {
+	inv := inventory{units: []*unit{
+		{name: "web", sources: map[string][]string{"web/package.json": {`{"name":"client","dependencies":{"@local/common":"workspace:*"}}`}}},
+		{name: "lib", sources: map[string][]string{"lib/package.json": {`{"name":"@local/common"}`}}},
+	}}
+	if err := inv.system(systemConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(inv.gaps, " "), "manifests only") {
+		t.Fatal("declaration mistaken for complete review")
+	}
+	for _, u := range inv.units {
+		if u.roles[0].role == "boundary" && u.sources["web/package.json"] != nil && u.sources["lib/package.json"] != nil {
+			return
+		}
+	}
+	t.Fatal("missing npm comparison")
 }

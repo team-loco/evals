@@ -115,3 +115,21 @@ func TestRejectDuplicateProviderMessage(t *testing.T) {
 		t.Fatal("accepted ambiguous ACP message")
 	}
 }
+
+func TestNoTextAfterTerminal(t *testing.T) {
+	stream := `{"result":{"stopReason":"end_turn"}}{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"late"}}}}`
+	if _, err := new(attempt).consume(strings.NewReader(stream)); err == nil {
+		t.Fatal("accepted text after terminal")
+	}
+}
+
+func TestUsageAnomaliesPreserveReview(t *testing.T) {
+	for _, row := range []string{`{"model":"helper","token_count":{"inputTokens":120,"totalTokens":120}}`, `{"model":"unused","token_count":{"totalTokens":0}}`} {
+		stream := `{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"review"}}}}
+{"result":{"stopReason":"end_turn","usage":{"totalTokens":100,"inputTokens":99,"outputTokens":1},"_meta":{"quota":{"model_usage":[` + row + `]}}}}`
+		var a attempt
+		if msg, err := a.consume(strings.NewReader(stream)); err != nil || msg != "review" || a.Models["unattributed"].Total != 100 {
+			t.Errorf("lost review or trusted ambiguous model totals: %s %v %+v", msg, err, a.Models)
+		}
+	}
+}

@@ -123,7 +123,7 @@ function usage(parent){
  for(const [i,[model,m]] of models.entries()){
  const row=add(table,'tr','')
  const cost=a.USD==null?'Unknown':money(a.USD)
- for(const value of [a.Provider+' / '+a.Role,a.Number,model,m.inputTokens,m.cachedReadTokens,m.cacheWriteTokens,m.outputTokens,m.totalTokens,i===0?cost:''])add(row,'td',value??'—')
+ for(const value of [a.Provider+' / '+a.Role,a.Number,model,m.inputTokens,m.cachedReadTokens,m.cachedWriteTokens,m.outputTokens,m.totalTokens,i===0?cost:''])add(row,'td',value??'—')
  }
  if(a.Error)add(parent,'p',a.Role+' · '+a.Error,'high')
  }

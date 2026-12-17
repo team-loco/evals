@@ -94,6 +94,9 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 		u := ev.Params.Update
 		switch u.Kind {
 		case "agent_message_chunk":
+			if stop != "" {
+				return "", fmt.Errorf("review text after terminal event")
+			}
 			message.WriteString(u.Content.Text)
 		case "usage_update":
 			if c := u.Cost; c != nil && c.Currency == "USD" && c.Amount != nil && *c.Amount >= 0 {
@@ -112,18 +115,24 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 		stop = res.Stop
 		models := make(map[string]tokens)
 		var accounted int64
+		// Count auxiliary rows only when a row accounts for the terminal total.
+		var hasMain bool
 		for _, m := range res.Meta.Quota.Models {
 			c := m.Count
 			t := tokens{c.Input, c.Read, c.Write + c.CodexWrite, c.Output, c.Total}
 			if _, dup := models[m.Model]; dup || m.Model == "" || !t.valid() {
-				return "", fmt.Errorf("ambiguous model usage")
+				models = nil
+				break
 			}
 			models[m.Model] = t
 			accounted += t.Total
+			if res.Usage != nil && t.Total == res.Usage.Total {
+				hasMain = true
+			}
 		}
 		if res.Usage != nil && !res.Usage.valid() {
 			models = nil
-		} else if res.Usage != nil && accounted < res.Usage.Total {
+		} else if res.Usage != nil && (models == nil || (accounted != res.Usage.Total && !hasMain)) {
 			models = map[string]tokens{"unattributed": *res.Usage}
 		}
 		a.Models = models

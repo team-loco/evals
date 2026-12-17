@@ -3,17 +3,24 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestChallengeBudgetHistory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX adapter")
+	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "adapter")
+	calls := filepath.Join(dir, "calls")
+	t.Setenv("CALLS", calls)
 	script := `#!/bin/sh
 set -eu
-case "$*" in *" claude exec") ;; *) exit 1;; esac
+printf '%s\n' "$*" >> "$CALLS"
+case "$*" in *" codex exec") if [ ! -f "$CALLS.retry" ]; then touch "$CALLS.retry"; exit 1; fi ;; esac
 grep -q "False success" || exit 1
 printf '%s\n' '{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"{\"findings\":[{\"severity\":\"P1\",\"file\":\"release\",\"line\":1,\"quote\":\"contract\",\"issue\":\"DISPUTED A passing guard runs first.\"}]}"}}}}'
 printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inputTokens":20,"outputTokens":5}}}'
@@ -61,15 +68,42 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inp
 	if full.Partial || check == nil || check.File != "release" || check.Line != 1 || !strings.HasPrefix(check.Issue, "DISPUTED ") || full.Usage.Tokens != 25 {
 		t.Fatalf("challenge missing: %+v", full)
 	}
+	u.sources["release"] = []string{"contract", "new line", "any(checks)", "private source"}
 	f.Line = 3
 	replay := run(0, &full, "third")
 	if !replay.Partial || replay.Findings[0].Comparison != "Seen before" {
 		t.Fatal("changed citation must invalidate verdict but preserve anchor")
 	}
+	u.sources["release"] = []string{"contract", "any(checks)", "private source"}
 	f.Line = 2
 	replay = run(0, &full, "fourth")
 	if replay.Partial || replay.Reused != 1 || replay.Usage.Tokens != 0 || replay.Findings[0].Challenge == nil {
 		t.Fatal("challenge replay charged or lost")
+	}
+	f.Quote = "checks"
+	changed := run(0, &full, "fifth")
+	if changed.Findings[0].Comparison != "New anchor" || len(changed.Unobserved) != 1 || !strings.Contains(changed.Unobserved[0], "False success") {
+		t.Fatalf("lost changed anchor %+v", changed)
+	}
+	f.author = "claude"
+	o.retry = true
+	o.limit = 3
+	r := report{Attempts: []attempt{{Provider: "claude"}}, Findings: []finding{f, f}}
+	if err := o.challenge(t.Context(), &r, ""); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil || strings.Count(string(log), " claude exec") != 1 || strings.Count(string(log), " codex exec") != 2 || len(r.Attempts) != 3 || r.Findings[0].check == nil || r.Findings[1].check != nil || len(r.Gaps) == 0 {
+		t.Fatalf("shared cap or cross-provider retry broken: %v %s %+v", err, log, r)
+	}
+	o.limit = 2
+	o.refresh = true
+	r = report{Attempts: []attempt{{Provider: "claude"}}, Findings: []finding{f}}
+	if err := o.challenge(t.Context(), &r, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Attempts) != 1 || len(r.Gaps) != 1 || !strings.Contains(r.Gaps[0], "increase") {
+		t.Fatalf("non-resumable challenge must explain the limit: %v", r.Gaps)
 	}
 }
 
