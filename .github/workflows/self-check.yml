@@ -19,3 +19,7 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+      - run: npm ci --ignore-scripts
+      - run: go build .
+      - run: ./evals -system -profile self.md -plan .
+      - run: node viewer.test.mjs
