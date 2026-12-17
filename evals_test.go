@@ -133,3 +133,15 @@ func TestUsageAnomaliesPreserveReview(t *testing.T) {
 		}
 	}
 }
+
+func TestConflictingOutputCannotSetPrice(t *testing.T) {
+	stream := `{"result":{"stopReason":"end_turn","usage":{"totalTokens":100,"inputTokens":99,"outputTokens":1},"_meta":{"quota":{"model_usage":[{"model":"paid","token_count":{"inputTokens":1,"outputTokens":99,"totalTokens":100}}]}}}}`
+	var a attempt
+	if _, err := a.consume(strings.NewReader(stream)); err != nil {
+		t.Fatal(err)
+	}
+	total := (report{Attempts: []attempt{a}}).usage(map[string]rate{"paid": {Output: 100}})
+	if total.EstimatedRows != 0 || total.Tokens != 100 || a.Models["unattributed"].Output != 1 {
+		t.Fatalf("priced conflicting output: %+v", total)
+	}
+}

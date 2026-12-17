@@ -23,7 +23,7 @@ func selfReview() (inventory, string, error) {
 	if err != nil {
 		return inv, "", err
 	}
-	source := &unit{name: "evaluator", sources: map[string][]string{}}
+	core, tests, viewer := map[string][]string{}, map[string][]string{}, map[string][]string{}
 	names := []string{".github/workflows/self-check.yml"}
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -36,20 +36,26 @@ func selfReview() (inventory, string, error) {
 		if err != nil {
 			return inv, "", err
 		}
-		source.add(name, data)
+		lines := strings.Split(string(data), "\n")
+		if !strings.HasPrefix(name, "viewer.") {
+			tests[name] = lines
+			if !strings.HasSuffix(name, "_test.go") {
+				core[name] = lines
+			}
+		}
+		switch name {
+		case "viewer.html", "viewer.test.mjs", "main.go", "report.go", "export.go", "usage.go", "review.go", "challenge.go", "package.json":
+			viewer[name] = lines
+		}
 		fingerprint.WriteString(name + " " + digest(data) + "\n")
 	}
-	if source.size > maxBytes {
-		return inv, "", fmt.Errorf("self-review source exceeds 128 KiB, split the self-review scope")
-	}
 	inv.snapshots = []string{"embedded evaluator " + digest([]byte(fingerprint.String()))}
-	source.roles = []assignment{
+	inv.contextGroup("evaluator", core, []assignment{
 		{"codex", "self-evidence", "Trace evidence validation, omissions and coverage accounting from input to report."},
 		{"claude", "self-budget", "Check dispatch, reuse, failure recovery, usage counters and cost attribution."},
-		{"codex", "self-tests", "Review the evaluator's own tests for false positives, misleading mocks, missing invariants and disconnected CI checks."},
-		{"claude", "self-viewer", "Trace JSON fields through the viewer, including empty and partial reports. Check privacy and assumptions about missing data."},
-	}
-	inv.units = append(inv.units, source)
+	})
+	inv.contextGroup("evaluator", tests, []assignment{{"codex", "self-tests", "Review the evaluator's own tests for false positives, misleading mocks, missing invariants and disconnected CI checks."}})
+	inv.contextGroup("evaluator", viewer, []assignment{{"claude", "self-viewer", "Trace JSON fields through the viewer, including empty and partial reports. Check privacy and assumptions about missing data."}})
 	inv.calibration()
 	return inv, string(goal), nil
 }

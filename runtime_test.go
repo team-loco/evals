@@ -68,6 +68,9 @@ func TestSelfControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(inv.gaps) != 0 {
+		t.Fatal(inv.gaps)
+	}
 	var control *unit
 	for _, u := range inv.units {
 		if u.name == "release controls" {

@@ -114,7 +114,7 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 		}
 		stop = res.Stop
 		models := make(map[string]tokens)
-		var accounted int64
+		var accounted tokens
 		// Count auxiliary rows only when a row accounts for the terminal total.
 		var hasMain bool
 		for _, m := range res.Meta.Quota.Models {
@@ -125,14 +125,17 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 				break
 			}
 			models[m.Model] = t
-			accounted += t.Total
-			if res.Usage != nil && t.Total == res.Usage.Total {
+			accounted.Total += t.Total
+			accounted.Output += t.Output
+			accounted.Read += t.Read
+			accounted.Write += t.Write
+			if res.Usage != nil && res.Usage.matches(t) {
 				hasMain = true
 			}
 		}
 		if res.Usage != nil && !res.Usage.valid() {
 			models = nil
-		} else if res.Usage != nil && (models == nil || (accounted != res.Usage.Total && !hasMain)) {
+		} else if res.Usage != nil && (models == nil || (!res.Usage.matches(accounted) && !hasMain)) {
 			models = map[string]tokens{"unattributed": *res.Usage}
 		}
 		a.Models = models
@@ -141,6 +144,18 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 		return "", fmt.Errorf("missing successful terminal event")
 	}
 	return message.String(), nil
+}
+
+// Some terminal records fold all cache traffic into input. Detailed rows
+// can refine that split, but they cannot move tokens from input to output.
+func (t tokens) matches(rows tokens) bool {
+	if t.Total != rows.Total || t.Output != rows.Output {
+		return false
+	}
+	if t.Read == 0 && t.Write == 0 {
+		return true
+	}
+	return t.Read == rows.Read && t.Write == rows.Write
 }
 
 type rate struct {
