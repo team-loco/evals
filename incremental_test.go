@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,12 +35,12 @@ func TestIncrementalReview(t *testing.T) {
 	write(adapter, `#!/bin/sh
 set -eu
 input=$(cat)
-case "$input" in
- *DO_NOT_SEND*) exit 3 ;;
-esac
 printf '%s\n' "$*" >> "$CALLS"
 case "$input" in
- *"testing strategy"*) printf '%s\n' "$input" > "$CALLS.strategy";;
+ *DO_NOT_SEND*) exit 3 ;;
+ *"@inventory/"*) printf '%s\n' "$input" > "$CALLS.map";;
+ *"worker.go"*) printf '%s\n' "$input" >> "$CALLS.worker";;
+ *"testing strategy"*) printf '%s\n' "$input" >> "$CALLS.strategy";;
 esac
 printf '%s\n' '{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"{\"findings\":[]}"}}}}'
 printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inputTokens":10,"outputTokens":2}}}'
@@ -52,7 +54,7 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inp
 		}
 	}
 	commit := func() {
-		git("add", "-A")
+		git("add", "-f", "-A")
 		git("-c", "user.email=test@example.org", "-c", "user.name=fixture", "commit", "-qm", "fixture")
 	}
 	write(filepath.Join(repo, "go.mod"), "module example.org/root")
@@ -61,7 +63,8 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inp
 	write(filepath.Join(repo, "ledger_test.go"), "package ledger // assert a database effect")
 	write(filepath.Join(repo, ".hidden", "go.mod"), "module example.org/second")
 	write(filepath.Join(repo, ".env"), "DO_NOT_SEND")
-	write(filepath.Join(repo, ".github", "workflows", "ci.yml"), "run: touch "+filepath.Join(d, "ran"))
+	write(filepath.Join(d, "go"), "#!/bin/sh\ntouch "+filepath.Join(d, "ran")+"\nexit 42\n")
+	write(filepath.Join(repo, ".github", "workflows", "ci.yml"), "jobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n      - run: go test ./...")
 	if err := os.Symlink("../adapter", filepath.Join(repo, "link.go")); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +74,7 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inp
 		t.Helper()
 		args := []string{"-acpx", adapter, "-cache", filepath.Join(d, "cache")}
 		cmd := exec.Command(bin, append(append(args, flags...), repo)...)
-		cmd.Env = append(os.Environ(), "CALLS="+calls)
+		cmd.Env = append(os.Environ(), "CALLS="+calls, "PATH="+d+":"+os.Getenv("PATH"))
 		b, err := cmd.CombinedOutput()
 		if ok != (err == nil) {
 			t.Fatalf("run %v: %v %s", flags, err, b)
@@ -89,36 +92,70 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inp
 		}
 	}
 	plan := run(true, "-plan")
-	for _, s := range []string{".hidden/go.mod", "ledger_test.go", "ci.yml", "link.go", ".env"} {
+	for _, s := range []string{".hidden/go.mod", "ledger_test.go", "ci.yml", "Excluded subject/link.go", "Excluded subject/.env"} {
 		if !strings.Contains(plan, s) {
 			t.Errorf("plan missed %q: %s", s, plan)
 		}
 	}
 	count(0)
-	run(false, "-max-calls", "1")
+	if out := run(false, "-max-calls", "1"); !strings.Contains(out, "exceeds -max-calls") {
+		t.Fatal(out)
+	}
 	count(0)
+	if out := run(false, "-batch", "-max-calls", "2"); !strings.Contains(out, "5 pending reviews") {
+		t.Fatal(out)
+	}
+	count(2)
 	run(true)
-	count(5)
+	count(7)
+	ci, err := os.ReadFile(calls + ".map")
+	if err != nil || !strings.Contains(string(ci), "subject/.hidden/go.mod] | test candidates 0") || !strings.Contains(string(ci), "go test ./...") {
+		t.Fatalf("missing nested CI evidence: %s / %v", ci, err)
+	}
 	evidence, err := os.ReadFile(calls + ".strategy")
-	if err != nil || !strings.Contains(string(evidence), "ledger.go") || !strings.Contains(string(evidence), "ledger_test.go") || !strings.Contains(string(evidence), "ci.yml") {
+	if err != nil || !strings.Contains(string(evidence), "ledger.go") || !strings.Contains(string(evidence), "ledger_test.go") || !strings.Contains(string(evidence), "assert a database effect") || !strings.Contains(string(evidence), "package ledger") || !strings.Contains(string(evidence), "go test ./...") {
 		t.Fatalf("test reviewer missing context: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(d, "ran")); !os.IsNotExist(err) {
 		t.Fatal("target CI must never run")
 	}
-	if out := run(true); !strings.Contains(out, "0 known tokens") {
+	if out := run(true); !strings.Contains(out, "**0 known tokens** across 0 attempts") {
 		t.Fatal(out)
 	}
-	count(5)
+	count(7)
 	write(filepath.Join(repo, "ledger.go"), "package ledger")
 	write(filepath.Join(repo, ".hidden", "worker.go"), "package worker")
 	commit()
 	run(true)
-	count(7)
+	count(10)
+	sent, err := os.ReadFile(calls + ".worker")
+	if err != nil || strings.Count(string(sent), "worker.go") != 2 || strings.Contains(string(sent), "ledger.go") {
+		t.Fatalf("incorrect changed module: %v %s", err, sent)
+	}
 	git("rm", "-q", ".hidden/worker.go")
 	commit()
 	run(true)
-	count(7)
+	count(10)
 	run(true, "-refresh")
-	count(12)
+	count(17)
+	run(true, "-epoch", "different assumptions")
+	count(24)
+	run(true, "-ttl", "0s")
+	count(31)
+}
+
+func TestSplitModuleDisclosesMissingContext(t *testing.T) {
+	const prefix = "abcd blob "
+	var stream strings.Builder
+	for _, s := range []string{strings.Repeat("x", maxBytes), "package ledger", "package ledger // effect"} {
+		fmt.Fprintf(&stream, "%s%d\n%s\n", prefix, len(s), s)
+	}
+	var inv inventory
+	err := inv.group("subject", map[string]bool{".": true}, []blob{{"a.go", "abcd"}, {"ledger.go", "abcd"}, {"ledger_test.go", "abcd"}}, bufio.NewReader(strings.NewReader(stream.String())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.units) != 2 || len(inv.gaps) == 0 {
+		t.Fatalf("split with no explicit gap: %d units, %v", len(inv.units), inv.gaps)
+	}
 }

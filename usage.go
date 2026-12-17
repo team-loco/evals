@@ -1,7 +1,8 @@
 package main
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"strings"
@@ -78,12 +79,12 @@ type attempt struct {
 // One exec = one turn. Usage updates are snapshots, not additive deltas.
 // Only accept the final quota once, even if the stream contains context updates.
 func (a *attempt) consume(r io.Reader) (string, error) {
-	dec := json.NewDecoder(r)
+	dec := jsontext.NewDecoder(r)
 	var message strings.Builder
 	var stop string
 	for {
 		var ev event
-		err := dec.Decode(&ev)
+		err := json.UnmarshalDecode(dec, &ev, json.MatchCaseInsensitiveNames(true))
 		if err == io.EOF {
 			break
 		}

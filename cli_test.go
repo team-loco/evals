@@ -34,7 +34,8 @@ echo '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inputTokens"
 	if err := os.WriteFile(adapter, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "-acpx", adapter, "-retry", "testdata/broken.txt")
+	args := []string{"-acpx", adapter, "-cache", filepath.Join(dir, "cache"), "-retry", "testdata/broken.txt"}
+	cmd := exec.Command(bin, args...)
 	output, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatal("malformed review reported success")
@@ -43,5 +44,14 @@ echo '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inputTokens"
 		if !strings.Contains(string(output), expected) {
 			t.Fatalf("missing %q in %s", expected, output)
 		}
+	}
+
+	recovered := strings.Replace(script, `"text":"{}"`, `"text":"{\"findings\":[]}"`, 1)
+	if err := os.WriteFile(adapter, []byte(recovered), 0700); err != nil {
+		t.Fatal(err)
+	}
+	output, err = exec.Command(bin, args...).CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "False success") || !strings.Contains(string(output), "**25 known tokens** across 1 attempts") || !strings.Contains(string(output), "1 reused reviews") {
+		t.Fatalf("expected cached evidence and one recovery: %v %s", err, output)
 	}
 }

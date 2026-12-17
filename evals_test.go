@@ -45,7 +45,7 @@ func TestRejectUnbackedFindings(t *testing.T) {
 	if _, err := validate(valid, sources); err != nil {
 		t.Fatal(err)
 	}
-	for _, input := range []string{"{}", `{"findings":null}`, valid + valid, strings.Replace(valid, "any(", "all(", 1), strings.Replace(valid, "release", "other", 1), strings.Replace(valid, "2", "1", 1)} {
+	for _, input := range []string{"{}", `{"findings":null}`, valid + valid, strings.Replace(valid, "any(checks)", "(", 1), strings.Replace(valid, "any(checks)", "a", 1), strings.Replace(valid, "any(", "all(", 1), strings.Replace(valid, "release", "other", 1), strings.Replace(valid, "2", "1", 1)} {
 		if _, err := validate(input, sources); err == nil {
 			t.Fatalf("accepted %s", input)
 		}
@@ -105,5 +105,13 @@ func TestStreamLimitDoesNotHideSecondTerminalEvent(t *testing.T) {
 	}
 	if _, err := new(attempt).consumeBounded(strings.NewReader(terminal), int64(len(terminal))); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRejectDuplicateProviderMessage(t *testing.T) {
+	stream := `{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"lost issue","text":"{}"}}}}
+{"result":{"stopReason":"end_turn"}}`
+	if _, err := new(attempt).consume(strings.NewReader(stream)); err == nil {
+		t.Fatal("accepted ambiguous ACP message")
 	}
 }

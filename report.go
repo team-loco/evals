@@ -23,14 +23,34 @@ type review struct {
 }
 
 type report struct {
-	Attempts []attempt
-	Findings []finding
-	Gaps     []string
+	reused, units    int
+	excluded         []string
+	snapshots, links []string
+	Attempts         []attempt
+	Findings         []finding
+	Gaps             []string
 }
 
 func (r report) print(out io.Writer, rates map[string]rate) error {
 	var b strings.Builder
 	fmt.Fprintln(&b, "# Evaluation")
+	fmt.Fprintf(&b, "\n%d input groups · %d excluded paths · %d reused reviews.\n", r.units, len(r.excluded), r.reused)
+	fmt.Fprintln(&b, "\nAgent claims require review. Citations establish a text match only. Excluded paths and cross-group behavior are outside verified coverage.")
+	for _, rev := range r.snapshots {
+		fmt.Fprintln(&b, "\nSnapshot", plain(rev))
+	}
+	if len(r.excluded) > 0 {
+		fmt.Fprintln(&b, "\n### Excluded from review")
+		for _, name := range r.excluded {
+			fmt.Fprintln(&b, "-", plain(name))
+		}
+	}
+	if len(r.links) > 0 {
+		fmt.Fprintln(&b, "\nPublic metadata and release excerpts provide context. Claims about adoption, migration costs or tradeoffs have not been independently verified.")
+	}
+	for _, link := range r.links {
+		fmt.Fprintln(&b, "\nResearch source", link)
+	}
 	if len(r.Gaps) > 0 {
 		fmt.Fprintln(&b, "\n**Partial review**")
 		for _, g := range r.Gaps {
@@ -83,7 +103,11 @@ func (r report) print(out io.Writer, rates map[string]rate) error {
 	if costCount > 0 {
 		fmt.Fprintf(&b, "\n\nProvider-reported subtotal $%.6f (%d/%d attempts).\n", reported, costCount, len(r.Attempts))
 	} else {
-		fmt.Fprintln(&b, "\nProvider cost unknown.")
+		if len(r.Attempts) == 0 {
+			fmt.Fprintln(&b, "\nNo new provider calls or usage charges.")
+		} else {
+			fmt.Fprintln(&b, "\nProvider cost unknown.")
+		}
 	}
 	if priced > 0 {
 		fmt.Fprintf(&b, "\nRate-card subtotal $%.6f (%d/%d known model rows).\n", estimated, priced, models)
