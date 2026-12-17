@@ -27,6 +27,7 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	self := flag.Bool("self", false, "review the built evaluator and score two release controls")
 	profile := flag.String("profile", "", "plain text review objectives")
 	prices := flag.String("rates", "", "JSON model rates in USD per million tokens")
 	retry := flag.Bool("retry", false, "retry a failed review once, recording both attempts")
@@ -43,10 +44,12 @@ func run(ctx context.Context) error {
 	flag.IntVar(&opts.limit, "max-calls", 12, "hard cap including optional retries")
 	flag.StringVar(&opts.epoch, "epoch", "", "invalidation label for model or operating assumptions")
 	flag.DurationVar(&opts.ttl, "ttl", 30*24*time.Hour, "maximum result age")
+	papers := flag.String("papers", "", "public Crossref title phrase for research abstracts")
 	topic := flag.String("topic", "", "discover public candidates for one explicit GitHub topic")
 	projects := flag.String("research", "", "comma-separated public GitHub projects, owner/repo")
 	fetch := flag.Bool("fetch-research", false, "refresh public references without reviewing code")
 	researchTTL := flag.Duration("research-ttl", 7*24*time.Hour, "maximum age of public evidence")
+	traces := flag.String("traces", "", "OTLP JSON export, implies -system")
 	system := flag.Bool("system", false, "include specialists, topology and independent challenges")
 	configPath := flag.String("config", "", "system journeys and experiments JSON (implies -system)")
 	output := flag.String("out", "", "new JSON report path (default private timestamped file)")
@@ -70,16 +73,22 @@ func run(ctx context.Context) error {
 			return err
 		}
 	}
-	if *configPath != "" {
+	if *configPath != "" || *traces != "" {
 		*system = true
 	}
-	if *fetch && ((*projects == "" && *topic == "") || opts.plan || flag.NArg() != 0) {
-		return errors.New("use -fetch-research with -research or -topic and no inputs or -plan")
+	if *fetch && ((*projects == "" && *topic == "" && *papers == "") || opts.plan || flag.NArg() != 0) {
+		return errors.New("use -fetch-research with -papers, -research or -topic and no inputs or -plan")
 	}
 	if *fetch {
 		*researchTTL = 0
 	}
-	if !*fetch && flag.NArg() == 0 {
+	if *self {
+		if flag.NArg() != 0 || *profile != "" || *fetch || *system || *topic != "" || *papers != "" || *projects != "" {
+			return errors.New("-self uses the embedded profile and inputs only")
+		}
+		*system = true
+	}
+	if !*self && !*fetch && flag.NArg() == 0 {
 		return errors.New("usage: evals [flags] file-or-git-root ...")
 	}
 	if opts.batch && (opts.refresh || opts.ttl == 0) {
@@ -107,6 +116,12 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	extra, sources, err := opts.papers(ctx, *papers, *researchTTL, client)
+	if err != nil {
+		return err
+	}
+	links = append(links, sources...)
+	contextData += extra
 	if *fetch {
 		for _, link := range links {
 			fmt.Println(link)
@@ -133,17 +148,30 @@ func run(ctx context.Context) error {
 	if len(goal) > maxBytes {
 		return errors.New("profile exceeds 128 KiB")
 	}
-	inv, err := discover(ctx, flag.Args())
-	if err != nil {
-		return err
-	}
-	if *system {
-		config, err := readSystem(*configPath)
+	var inv inventory
+	if *self {
+		inv, opts.goal, err = selfReview()
 		if err != nil {
 			return err
 		}
-		if err := inv.system(config); err != nil {
+	} else {
+		inv, err = discover(ctx, flag.Args())
+		if err != nil {
 			return err
+		}
+		if *traces != "" {
+			if err := inv.readTraces(*traces); err != nil {
+				return err
+			}
+		}
+		if *system {
+			config, err := readSystem(*configPath)
+			if err != nil {
+				return err
+			}
+			if err := inv.system(config); err != nil {
+				return err
+			}
 		}
 	}
 	if opts.plan {
@@ -167,6 +195,9 @@ func run(ctx context.Context) error {
 		if err := opts.challenge(ctx, &combined, contextData); err != nil {
 			combined.Gaps = append(combined.Gaps, "challenge incomplete: "+plain(err.Error()))
 		}
+	}
+	if *self {
+		scoreControls(&combined)
 	}
 	if err := combined.export(inv, rates, *output, previous); err != nil {
 		return err

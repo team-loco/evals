@@ -14,6 +14,9 @@ import (
 )
 
 type systemConfig struct {
+	Requires    dependencies        `json:"requires"`
+	Outages     map[string][]string `json:"outages"`
+	Loads       []loadModel         `json:"loads"`
 	Flows       map[string][]string `json:"flows"`
 	Experiments []experiment        `json:"experiments"`
 }
@@ -214,8 +217,12 @@ func (inv *inventory) system(config systemConfig) error {
 			{"codex", "journey", "Follow this end-to-end journey: " + flow + ". Compare semantics, scope, naming, defaults, web/CLI decisions and API ownership. Explain where independent implementations can diverge and what moving a decision would cost."},
 			{"claude", "resilience", "Trace this journey through partial failures, retries, recovery and growth: " + flow + ". Challenge the need for each component and the cost of swapping it. Distinguish common fate from standalone outages."}})
 	}
+	if err := inv.simulate(config); err != nil {
+		return err
+	}
+	topology = append(topology, inv.runtime...)
 	inv.contextGroup("whole system", map[string][]string{"@topology": topology}, []assignment{
-		{"codex", "topology", "Question this system as a whole. Look for cycles, bottlenecks, tight coupling and ownership conflicts across modules. Only Go import and npm declaration edges and operator journeys are mapped. Never infer runtime outages or absence from this map alone."},
+		{"codex", "topology", "Question this system as a whole. Look for cycles, bottlenecks, tight coupling and ownership conflicts across modules. Separate static imports, declared requirements and sampled calls. Only declared requirements establish modeled dependency. Never infer runtime outages or absence from this map alone."},
 		{"claude", "alternatives", "Independently challenge architectural assumptions. What could be deleted or made replaceable? Consider operational cost and counterarguments. A static dependency does not prove a runtime dependency."}})
 	return inv.experiments(config.Experiments)
 }

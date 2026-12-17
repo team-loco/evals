@@ -26,6 +26,7 @@ type unit struct {
 }
 
 type inventory struct {
+	runtime      []string
 	measurements []string
 	units        []*unit
 	snapshots    []string

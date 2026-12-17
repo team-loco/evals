@@ -35,7 +35,7 @@ flowchart TD
   B --> C[Local specialists]
   B --> D[Package boundaries]
   B --> E[Whole system]
-  F[Declared journeys and measurements] --> G[Journey and experiment reviews]
+  F[Declared journeys, trace aggregates and simulations] --> G[Journey and experiment reviews]
   F --> E
   C & D & E & G --> H[Cache and bounded worker queue]
   I[Optional public research] --> H
@@ -77,6 +77,38 @@ Use `-config system.json` to enable system review. An example for two hypothetic
 ```
 
 Each journey needs two distinct files. Use paths shown by the plan and Go `path.Match` patterns. A star does not cross a slash. Experiments accept at least three nonnegative values per series. The engine compares medians against an upper bound and sends the protocol and values for critique. It never launches workloads. Supply only shareable measurements. Reports contain summaries and may quote supplied data.
+
+### Compare observed calls with modeled failures
+
+```sh
+./evals -traces private/spans.json -config private/system.json -plan ../service ../client
+./evals -traces private/spans.json -config private/system.json -batch ../service ../client
+```
+
+Use one local [OTLP JSON traces export](https://opentelemetry.io/docs/specs/otel/trace/data-model/) up to 32 MiB. Keep it outside the reviewed tree. Pass it only via `-traces`. Any explicit source input is shared as source. Service names must be safe to send to the selected providers.
+
+The reader joins parent and child within the same trace even if the child appears first. It aggregates cross-service span pairs, child spans with error status and nearest-rank p95 duration among timed child spans. The reviewers get service names and aggregates. Trace IDs, span names, arbitrary attributes and payloads stay out of the aggregates. Missing parents appear as gaps. Counts describe sampled spans and may differ from actual request volume. A sampled call doesn't establish a required dependency.
+
+Add any of these fields to the same system configuration as journeys and measured experiments.
+
+```json
+{
+  "requires": {
+    "checkout": [["api"]],
+    "api": [["db1", "db2"], ["identity"]],
+    "identity": [],
+    "db1": [],
+    "db2": []
+  },
+  "outages": {"shared-zone": ["db1", "db2"]},
+  "loads": [{"metric": "bytes", "fixed": 5, "perEntity": 2, "budget": 200005}]
+}
+```
+
+Every inner group needs one surviving member. Declare all components, including leaves. The simulator removes each component individually, then each named outage independently. It propagates losses until no more components fail. In this example checkout survives loss of one database. Losing both databases or identity disables the API, then checkout. This model assumes immediate failover within a group and a functioning initial system. It cannot predict startup ordering, degraded performance, quorum protocols or recovery time.
+
+The synthetic load example calculates fixed cost plus entity count times marginal cost at 10,000, 100,000, 1 million and 10 million entities. At 100,000 the estimate equals the budget. At 1 million it exceeds the budget. The evaluator never infers a real marginal cost from static code. Reviewers challenge the assumptions and compare available samples. Open **Coverage** in the viewer to see the system map and experiment results.
+
 
 ### Open a saved report
 
@@ -127,6 +159,16 @@ Use `-topic mutation-testing` for automatic candidate discovery. This sends only
 
 Evidence expires after seven days by default. Adjust `-research-ttl` or refresh with `-fetch-research`. A normal review fetches missing or expired references. Identical refreshed evidence preserves review hits. A change in the supplied metadata or release notes invalidates all prompts using it. Reviewers consider relevance and migration costs across roles. A GitHub release does not establish market adoption or industry consensus. There is no autonomous web search or independent validation of research claims.
 
+### Research outside GitHub
+
+```sh
+./evals -fetch-research -papers "mutation testing"
+./evals -papers "mutation testing" -plan ../service
+./evals -papers "mutation testing" -batch ../service
+```
+
+Use a public phrase only. The engine sends this phrase to [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/), without repository contents or identifiers. It considers up to twelve results published since the start of the month five years ago, keeps up to three titles containing the phrase, and supplies up to 2,000 characters of each abstract. DOI links appear in the report. An empty result stops the run. The search follows the research TTL and refreshes at the change of month. Combine it with explicit projects or a public topic. A title match can still be irrelevant. Reviewers should consider methodology, recency and contrary evidence before applying any result.
+
 ## Evaluate evals
 
 ```sh
@@ -135,10 +177,13 @@ go test -race ./...
 mkdir -p reports
 go build .
 node viewer.test.mjs
-./evals -system -profile self.md *.go viewer.html > reports/self.md
+./evals -self -plan
+./evals -self -retry -max-calls 24 > reports/self.md
 ```
 
-The CI workflow runs the regression suite, plans its own system review and opens a synthetic CLI report in Chrome on pull requests and main. Live self-review is explicit so an incoming pull request cannot trigger paid reviews or inherit provider credentials. Repeat it on trusted revisions. Preserve known failures as behavioral tests, including cases where a bad reviewer response would hide an issue. A citation establishes that source text exists. A person or independent experiment still has to verify the claim.
+Rebuild the binary before evaluating edits. The self-review uses embedded Go sources including tests, the viewer and its browser test, the self-check workflow, dependency manifests and review objectives. The plan lists exact inputs and a fingerprint. Review the build tree for private files before building a distributable binary. Four assignments examine evidence, accounting, testing and the viewer. Each provider also receives two isolated release gates. Each provider must cite the flawed conditional, demonstrate a failing pair of inputs with the observed and required publish decisions, and receive support from the other provider. Both inputs and outcomes are checked against the truth table. The valid gate must remain unflagged. A missed control, unexpected citation, failed review or pending challenge makes the run partial. The synthetic control findings are labeled separately from the evaluator source.
+
+CI exercises the engine and browser on PRs, pushes to main, weekly and on manual dispatch. Live jobs run only on trusted main when the repository variable `EVALS_LIVE_SELF` is `true` and both `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` secrets are configured. No provider secrets are supplied to PR jobs. The call budget applies per run, and hosted runners start without a review cache. Only aggregate counts appear in the job summary. Live CI fails on any evaluator P0 or P1 claim, including disputed observations, and on incomplete work or failed controls. Hosted reports stay in runner temporary storage and expire with the job. For private history, run locally with a persistent cache and use `-baseline`. Never upload self-review reports automatically from a public project.
 
 ## Read the report
 
@@ -156,6 +201,6 @@ Provider cost and rate-card estimates describe overlapping usage. Neither is pro
 
 ## Limits
 
-Graphs are static and partial. The evaluator does not infer all indirect dependencies, establish market consensus, run experiments, confirm fixes or prove that all defects were found. Live self-review requires trusted local provider configuration.
+Graphs combine partial source analysis with optional sampled traces and operator declarations. The evaluator does not infer all indirect dependencies, establish market consensus, run target workloads, confirm fixes or prove that all defects were found. Live self-review requires trusted local provider configuration.
 
 MIT licensed.
