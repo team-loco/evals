@@ -36,12 +36,12 @@ input=$(cat)
 case "$input" in
  *DO_NOT_SEND*) exit 3 ;;
 esac
-printf '%s\\n' "$*" >> "$CALLS"
+printf '%s\n' "$*" >> "$CALLS"
 case "$input" in
- *"testing strategy"*) printf '%s\\n' "$input" > "$CALLS.strategy";;
+ *"testing strategy"*) printf '%s\n' "$input" > "$CALLS.strategy";;
 esac
-printf '%s\\n' '{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"{\\"findings\\":[]}"}}}}'
-printf '%s\\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inputTokens":10,"outputTokens":2}}}'
+printf '%s\n' '{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"{\"findings\":[]}"}}}}'
+printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inputTokens":10,"outputTokens":2}}}'
 `)
 	git := func(args ...string) {
 		t.Helper()
