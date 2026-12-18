@@ -42,11 +42,11 @@ func TestNeverAcceptPartialProviderResponse(t *testing.T) {
 func TestRejectUnbackedFindings(t *testing.T) {
 	sources := map[string][]string{"release": {"require all", "if any(checks)"}}
 	valid := `{"findings":[{"severity":"P1","file":"release","line":2,"quote":"any(checks)","issue":"False green"}]}`
-	if _, err := validate(valid, sources); err != nil {
+	if _, err := (&unit{sources: sources}).validate(valid); err != nil {
 		t.Fatal(err)
 	}
 	for _, input := range []string{"{}", `{"findings":null}`, valid + valid, strings.Replace(valid, "any(checks)", "(", 1), strings.Replace(valid, "any(checks)", "a", 1), strings.Replace(valid, "any(", "all(", 1), strings.Replace(valid, "release", "other", 1), strings.Replace(valid, "2", "1", 1)} {
-		if _, err := validate(input, sources); err == nil {
+		if _, err := (&unit{sources: sources}).validate(input); err == nil {
 			t.Fatalf("accepted %s", input)
 		}
 	}
@@ -55,7 +55,7 @@ func TestRejectUnbackedFindings(t *testing.T) {
 func TestDuplicateFindingsCannotEraseIssues(t *testing.T) {
 	for _, key := range []string{"findings", "Findings", `find\u0069ngs`} {
 		input := `{"findings":[{}],"` + key + `":[]}`
-		if _, err := validate(input, nil); err == nil {
+		if _, err := (&unit{}).validate(input); err == nil {
 			t.Fatalf("accepted %s", input)
 		}
 	}

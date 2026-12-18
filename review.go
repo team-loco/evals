@@ -66,7 +66,7 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 		numbered := make(map[string][]string)
 		for name, lines := range u.sources {
 			for i, line := range lines {
-				numbered[name] = append(numbered[name], fmt.Sprintf("%d: %s", i+1, line))
+				numbered[name] = append(numbered[name], fmt.Sprintf("%d: %s", u.offsets[name]+i+1, line))
 			}
 		}
 		input, err := json.Marshal(numbered, json.Deterministic(true))
@@ -79,6 +79,9 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 				format = challengeFormat
 			}
 			prompt := a.focus + "\n" + o.goal + format + references + "\nSources:\n" + string(input)
+			if u.excerpt != 0 {
+				prompt = fmt.Sprintf("Source excerpt %d. Lines may be incomplete.\n", u.excerpt) + prompt
+			}
 			key := digest([]byte(strings.Join([]string{"v1", o.epoch, o.bin, a.provider, a.role, prompt}, "\x00")))
 			if u.upstream != "" {
 				key = digest([]byte(key + u.upstream))
@@ -149,7 +152,7 @@ func (o options) execute(ctx context.Context, t task) report {
 			r.reused++
 			break
 		}
-		result, err := a.execute(ctx, o.bin, t.prompt, t.unit.sources)
+		result, err := a.execute(ctx, o.bin, t.prompt, t.unit)
 		if err == nil && t.target != nil {
 			err = verdict(result)
 		}

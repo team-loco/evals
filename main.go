@@ -224,6 +224,7 @@ func run(ctx context.Context) (runErr error) {
 			}
 		}
 	}
+	inv.splitSources()
 	if opts.plan {
 		inv.plan(os.Stdout)
 	}
@@ -295,7 +296,7 @@ func readRates(path string) (map[string]rate, error) {
 	return rates, nil
 }
 
-func (a *attempt) execute(parent context.Context, bin, prompt string, sources map[string][]string) (findings []finding, err error) {
+func (a *attempt) execute(parent context.Context, bin, prompt string, u *unit) (findings []finding, err error) {
 	dir, err := os.MkdirTemp("", "evals-*")
 	if err != nil {
 		return nil, err
@@ -324,17 +325,18 @@ func (a *attempt) execute(parent context.Context, bin, prompt string, sources ma
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	return validate(text, sources)
+	return u.validate(text)
 }
 
-func validate(text string, sources map[string][]string) ([]finding, error) {
+func (u *unit) validate(text string) ([]finding, error) {
 	var result review
 	if json.Unmarshal([]byte(text), &result, json.RejectUnknownMembers(true)) != nil || result.Findings == nil {
 		return nil, errors.New("invalid findings JSON")
 	}
 	for _, f := range result.Findings {
-		lines := sources[f.File]
-		if f.Line < 1 || f.Line > len(lines) || !meaningfulQuote(f.Quote) || !strings.Contains(lines[f.Line-1], f.Quote) {
+		lines := u.sources[f.File]
+		index := f.Line - u.offsets[f.File] - 1
+		if index < 0 || index >= len(lines) || !meaningfulQuote(f.Quote) || !strings.Contains(lines[index], f.Quote) {
 			return nil, errors.New("source evidence did not match")
 		}
 		switch f.Severity {

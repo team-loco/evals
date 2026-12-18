@@ -310,52 +310,6 @@ func (inv *inventory) contextGroup(name string, files map[string][]string, roles
 	inv.units = append(inv.units, &unit{name: name, sources: files, roles: roles})
 }
 
-// Keep both sides in every packet. Reuse the smallest counterpart when
-// only one side still has files. A split cannot establish every interaction.
-func (inv *inventory) boundary(name string, files map[string][]string, consumers, producers []string) {
-	if len(producers) == 0 {
-		inv.gaps = append(inv.gaps, name+" has no included implementation")
-		return
-	}
-	size := func(file string) int { return len(file) + len(strings.Join(files[file], "\n")) }
-	sides := [][]string{consumers, producers}
-	for _, names := range sides {
-		slices.Sort(names)
-		slices.SortStableFunc(names, func(a, b string) int { return size(a) - size(b) })
-	}
-	pos := [2]int{}
-	for part := 1; pos[0] < len(consumers) || pos[1] < len(producers); part++ {
-		packet := map[string][]string{}
-		room := maxBytes
-		start := pos
-		for i, names := range sides {
-			file := names[0]
-			if pos[i] < len(names) && size(names[pos[i]])+size(sides[1-i][0]) <= maxBytes && size(names[pos[i]]) <= room {
-				file = names[pos[i]]
-				pos[i]++
-			}
-			packet[file] = files[file]
-			room -= size(file)
-		}
-		if room < 0 || start == pos {
-			inv.gaps = append(inv.gaps, name+" has files too large to pair")
-			return
-		}
-		for i, names := range sides {
-			for pos[i] < len(names) && size(names[pos[i]]) <= room {
-				file := names[pos[i]]
-				pos[i]++
-				room -= size(file)
-				packet[file] = files[file]
-			}
-		}
-		if part == 2 {
-			inv.gaps = append(inv.gaps, name+" split across reviews. Some caller and implementation pairs remain unverified.")
-		}
-		inv.contextGroup(fmt.Sprintf("%s #%d", name, part), packet, []assignment{{"claude", "boundary", "Trace the producer and consumer together. Check contract ownership, duplicated work, inconsistent defaults, error propagation, independent deployment and failure coupling. Treat this as partial package context. Package names do not establish runtime traffic."}})
-	}
-}
-
 // Repeat the shared sources in each packet so each reviewer can see
 // both the implementation and at least one caller or test.
 func (inv *inventory) paired(subject string, core, additional map[string][]string, roles []assignment) {
