@@ -394,6 +394,32 @@ Inspect the plan before removing `-plan`. The selector must name a configured fl
 
 Omit the field to run the full system with the same profile, evidence and cache. The full run can reuse identical reviews. Changes to upstream dependencies still invalidate affected reviews. Selection limits dispatch, not authorization. Use a trusted policy to restrict inputs.
 
+## Experimental reviews with stretch goals
+
+Does asking for a radical improvement uncover a real problem the ordinary question missed? Pick one named journey. The experiment replaces ordinary dispatch for that run. It uses the same source and provider within each pair and changes only the ambition of the question.
+
+| Provider | Control | Stretch |
+|---|---|---|
+| Codex | Identify avoidable code and displaced responsibilities | Remove 50% of production lines while preserving every feature |
+| Claude | Identify avoidable work on the critical path | Make end-to-end p95 latency 100× faster at the same workload |
+
+Both arms must preserve behavior and safety guarantees, account for tradeoffs and describe a test that could disprove the idea. The evaluator makes no edits or benchmark claims. Empty answers are valid. Each claim goes to the other provider without the arm label for independent review. Identical challenges share evidence.
+
+From a checkout with local providers configured, substitute your own configuration and journey if needed.
+
+```sh
+mkdir -p reports
+jq '.reviewFlow="dashboard startup" | .stretchGoals=true' profiles/loco/system.json >reports/stretch.json
+./evals -plan -config reports/stretch.json -profile profiles/loco/review.md ../core ../fleet
+# Live dispatch sends the selected source and profile to the providers.
+./evals -config reports/stretch.json -profile profiles/loco/review.md -max-calls 12 \
+  -out reports/experimental.json ../core ../fleet >reports/experimental.md
+```
+
+Open the separate JSON in the viewer. The Experimental group identifies the journey. Compare control-size with stretch-size and control-latency with stretch-latency. Four initial calls leave room for eight challenges under this cap without retries. As with any focused review the report stays partial and the command exits nonzero. Check gaps and coverage for pending or failed reviews before comparing. Reuse the same inputs to finish pending challenges. For a fresh repeat use a new epoch for both arms.
+
+Group claims by underlying cause. Which independently supported issues appeared only under pressure? Count disputed claims, unknowns, token cost and duplicate observations as well. A supported observation establishes neither feasibility nor the size of the gain. Verify behavior parity and collect paired workload measurements separately before attributing a speedup. One pair cannot establish that a prompting strategy works generally.
+
 ## Measure startup from two trusted static builds
 
 Use a local installation of Chrome and two dedicated, self-contained build directories. Choose a selector that becomes visible when the same user action is possible in both builds. Use synthetic data. Neither directory should contain private files. This optional runner executes JavaScript in Chrome. Request interception is not an OS sandbox. Only run trusted builds.
