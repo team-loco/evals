@@ -17,6 +17,7 @@ import (
 )
 
 type unit struct {
+	roles    []assignment
 	name     string
 	sources  map[string][]string
 	size     int
@@ -25,10 +26,12 @@ type unit struct {
 }
 
 type inventory struct {
-	units     []*unit
-	snapshots []string
-	excluded  []string
-	gaps      []string
+	runtime      []string
+	measurements []string
+	units        []*unit
+	snapshots    []string
+	excluded     []string
+	gaps         []string
 }
 
 func discover(ctx context.Context, args []string) (inventory, error) {

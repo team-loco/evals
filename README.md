@@ -19,6 +19,108 @@ For a different working directory, supply an absolute path to the installed bina
 
 Each process runs from an empty temporary directory with ACP filesystem and terminal capabilities disabled, tool requests denied and source supplied on stdin. Those flags do not sandbox the provider executable or inherited configuration. Use a separate restricted account or container if the input or agent configuration is untrusted. ACP adapters may retain logs according to local settings.
 
+## Review a whole system
+
+```sh
+./evals -system -plan ../service ../client
+./evals -system -batch -max-calls 8 -out reports/run-1.json ../service ../client
+./evals -system -batch -max-calls 8 -baseline reports/run-1.json -out reports/run-2.json ../service ../client
+```
+
+A system run keeps the ordinary reviewers and adds local specialists, comparisons across modules, a whole-system review and independent challenges. Each review is a separate session. The default file review remains useful for smaller jobs. The engine is report-only.
+
+```mermaid
+flowchart TD
+  A[Git snapshots and selected files] --> B[Inventory and module map]
+  B --> C[Local specialists]
+  B --> D[Package boundaries]
+  B --> E[Whole system]
+  F[Declared journeys, trace aggregates and simulations] --> G[Journey and experiment reviews]
+  F --> E
+  C & D & E & G --> H[Cache and bounded worker queue]
+  I[Optional public research] --> H
+  H --> J[Validate citations]
+  J --> K[Other provider challenges each claim]
+  K --> L[Validate verdict and citation]
+  L --> M[JSON and Markdown]
+  N[Previous JSON] --> M
+  M --> O[Offline browser viewer]
+```
+
+### What each pass can see
+
+- Local reviewers question trust boundaries, ownership, duplication and complexity. Web, SQL and deployment files trigger reviews of loading costs, index tradeoffs, failure domains and replaceability. Security review is a defensive design assessment. The engine has no penetration-testing runner.
+- The module map resolves Go import paths against local module names and npm dependency declarations against local package names. These are possible dependencies. Build tags, replacements, workspace resolution, runtime traffic and network edges are outside this inference. A boundary review pairs callers with implementation files or both npm manifests. Large packages split with explicit uncertainty. Other languages still receive local reviews.
+- Whole-system reviewers see the compact module map and declared journeys. Use named journeys to put the actual sources of a cross-repository decision in one context. Missing selectors stop the run. Oversized journeys produce gaps.
+- A challenger from the other provider gets the original sources and a claim. It must cite evidence for a supported, disputed or uncertain verdict. The original claim survives disagreement, failure or exhausted budget. A second opinion is still a model judgment. Reviewers can report the same issue independently.
+
+The offline plan counts initial assignments. The number of challenges depends on returned findings. They use the same remaining call budget, including retries. When it runs out, review stays partial. Repeat with the same inputs, cache and a **new** output filename. Use `-batch` on large runs. Totals describe the current invocation, including failed attempts. Cache hits incur no new calls.
+
+### Declare connections and measurements
+
+Use `-config system.json` to enable system review. An example for two hypothetical checkouts follows. The numbers are synthetic.
+
+```json
+{
+  "flows": {
+    "publish a release": ["client/src/publish.ts", "service/api/publish.go", "service/db/releases.sql"]
+  },
+  "experiments": [{
+    "name": "release list at 100k rows",
+    "protocol": "Same host and snapshot. Five warm-cache runs per revision, 20 readers.",
+    "metric": "p95 ms",
+    "max": 120,
+    "baseline": [95, 98, 92, 91, 96],
+    "candidate": [150, 162, 158, 141, 155]
+  }]
+}
+```
+
+Each journey needs two distinct files. Use paths shown by the plan and Go `path.Match` patterns. A star does not cross a slash. Experiments accept at least three nonnegative values per series. The engine compares medians against an upper bound and sends the protocol and values for critique. It never launches workloads. Supply only shareable measurements. Reports contain summaries and may quote supplied data.
+
+### Compare observed calls with modeled failures
+
+```sh
+./evals -traces private/spans.json -config private/system.json -plan ../service ../client
+./evals -traces private/spans.json -config private/system.json -batch ../service ../client
+```
+
+Use one local [OTLP JSON traces export](https://opentelemetry.io/docs/specs/otel/trace/data-model/) up to 32 MiB. Keep it outside the reviewed tree. Pass it only via `-traces`. Any explicit source input is shared as source. Service names must be safe to send to the selected providers.
+
+The reader joins parent and child within the same trace even if the child appears first. It aggregates cross-service span pairs, child spans with error status and nearest-rank p95 duration among timed child spans. The reviewers get service names and aggregates. Trace IDs, span names, arbitrary attributes and payloads stay out of the aggregates. Missing parents appear as gaps. Counts describe sampled spans and may differ from actual request volume. A sampled call doesn't establish a required dependency.
+
+Add any of these fields to the same system configuration as journeys and measured experiments.
+
+```json
+{
+  "requires": {
+    "checkout": [["api"]],
+    "api": [["db1", "db2"], ["identity"]],
+    "identity": [],
+    "db1": [],
+    "db2": []
+  },
+  "outages": {"shared-zone": ["db1", "db2"]},
+  "loads": [{"metric": "bytes", "fixed": 5, "perEntity": 2, "budget": 200005}]
+}
+```
+
+Every inner group needs one surviving member. Declare all components, including leaves. The simulator removes each component individually, then each named outage independently. It propagates losses until no more components fail. In this example checkout survives loss of one database. Losing both databases or identity disables the API, then checkout. This model assumes immediate failover within a group and a functioning initial system. It cannot predict startup ordering, degraded performance, quorum protocols or recovery time.
+
+The synthetic load example calculates fixed cost plus entity count times marginal cost at 10,000, 100,000, 1 million and 10 million entities. At 100,000 the estimate equals the budget. At 1 million it exceeds the budget. The evaluator never infers a real marginal cost from static code. Reviewers challenge the assumptions and compare available samples. Open **Coverage** in the viewer to see the system map and experiment results.
+
+
+### Open a saved report
+
+Open [viewer.html](viewer.html) from the checkout in a browser (on macOS, `open viewer.html`). Choose or drop the JSON file. The viewer works offline without installation or a server. It has no network requests, analytics or persistent browser storage. It treats report content as text. On GitHub, download the HTML first.
+
+Each completed or partial evaluation prints its JSON path on stderr. By default it writes a new timestamped file under the OS user configuration directory in `team-loco/evals/reports`. Use `-out path.json` for a specific new file. Existing files are never overwritten. Plans, research prefetches and invalid invocations do not produce evaluation reports. Markdown stays on stdout.
+
+The v1 JSON contains snapshots, groups, exclusions, assignment coverage, gaps, research links, topology, experiment summaries, observations with citations, challenges, comparison data, attempts and totals. Keep reports private. Quotes, issue text, paths and error details may expose internal information. No complete source archive, raw agent stream or prompts are attached.
+
+`-baseline` compares observations by path, trimmed quote and reviewer, regardless of line number or cache reuse. Repeated anchors are counted separately. A move, rewritten quote or new reviewer can look new. A missing observation can indicate a partial run or disagreement. History never infers that an issue was fixed.
+
+
 ## Plan before spending tokens
 
 ```sh
@@ -53,9 +155,19 @@ The review lifetime defaults to 30 days. Use `-ttl 24h` to shorten it, `-refresh
 ./evals -research microsoft/playwright,testcontainers/testcontainers-go -batch .
 ```
 
-Select up to six **public** GitHub projects yourself. The engine retrieves repository metadata and the latest published release with up to 3,000 characters of notes via unauthenticated HTTPS. Requests contain the selected names, never source text. A missing release is allowed. Other retrieval failures stop the run. The offline plan requires already cached references.
+Use `-topic mutation-testing` for automatic candidate discovery. This sends only the explicit public topic to GitHub search and takes up to three non-archived public results. Prefetch with `-fetch-research -topic mutation-testing` before offline planning. Search ranking does not establish adoption. You can also select **public** GitHub projects yourself. The combined limit is six. The engine retrieves repository metadata and the latest published release with up to 3,000 characters of notes via unauthenticated HTTPS. Project requests contain public names, never source text. A missing release is allowed. Other retrieval failures stop the run. The offline plan requires already cached references.
 
 Evidence expires after seven days by default. Adjust `-research-ttl` or refresh with `-fetch-research`. A normal review fetches missing or expired references. Identical refreshed evidence preserves review hits. A change in the supplied metadata or release notes invalidates all prompts using it. Reviewers consider relevance and migration costs across roles. A GitHub release does not establish market adoption or industry consensus. There is no autonomous web search or independent validation of research claims.
+
+### Research outside GitHub
+
+```sh
+./evals -fetch-research -papers "mutation testing"
+./evals -papers "mutation testing" -plan ../service
+./evals -papers "mutation testing" -batch ../service
+```
+
+Use a public phrase only. The engine sends this phrase to [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/), without repository contents or identifiers. It considers up to twelve results published since the start of the month five years ago, keeps up to three titles containing the phrase, and supplies up to 2,000 characters of each abstract. DOI links appear in the report. An empty result stops the run. The search follows the research TTL and refreshes at the change of month. Combine it with explicit projects or a public topic. A title match can still be irrelevant. Reviewers should consider methodology, recency and contrary evidence before applying any result.
 
 ## Evaluate evals
 
@@ -63,16 +175,21 @@ Evidence expires after seven days by default. Adjust `-research-ttl` or refresh 
 go vet ./...
 go test -race ./...
 mkdir -p reports
-./evals -profile self.md *.go > reports/self.md
+go build .
+node viewer.test.mjs
+./evals -self -plan
+./evals -self -retry -max-calls 24 > reports/self.md
 ```
 
-The CI workflow runs the offline checks on pull requests and main. Live self-review is explicit so an incoming pull request cannot trigger paid reviews or inherit provider credentials. Repeat it on trusted revisions. Preserve known failures as behavioral tests, including cases where a bad reviewer response would hide an issue. A citation establishes that source text exists. A person or independent experiment still has to verify the claim.
+Rebuild the binary before evaluating edits. The self-review uses embedded Go sources including tests, the viewer and its browser test, the self-check workflow, dependency manifests and review objectives. The plan lists exact inputs and a fingerprint. Review the build tree for private files before building a distributable binary. Four assignments examine evidence, accounting, testing and the viewer. The Go test reviewer receives the tests and production code together. Evidence and budget reviewers skip test fixtures. The viewer reviewer gets the browser code, browser tests and report path. Each assignment hashes its own inputs. Each provider also receives two isolated release gates. Each provider must cite the flawed conditional, demonstrate a failing pair of inputs with the observed and required publish decisions, and receive support from the other provider. Both inputs and outcomes are checked against the truth table. The valid gate must remain unflagged. A missed control, unexpected citation, failed review or pending challenge makes the run partial. The synthetic control findings are labeled separately from the evaluator source.
+
+CI exercises the engine and browser on PRs, pushes to main, weekly and on manual dispatch. Live jobs run only on trusted main when the repository variable `EVALS_LIVE_SELF` is `true` and both `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` secrets are configured. No provider secrets are supplied to PR jobs. The call budget applies per run, and hosted runners start without a review cache. Only aggregate counts appear in the job summary. Live CI fails on any evaluator P0 or P1 claim, including disputed observations, and on incomplete work or failed controls. Hosted reports stay in runner temporary storage and expire with the job. For private history, run locally with a persistent cache and use `-baseline`. Never upload self-review reports automatically from a public project.
 
 ## Read the report
 
 An exit status of zero means all scheduled submissions passed source validation and no required work was left incomplete, even if the report lists issues. A failed provider, malformed response or unsupported citation makes the run partial and returns nonzero. Use `-retry` to opt into one additional attempt per failed reviewer. A failed attempt remains in the usage table. Providers can independently report the same defect.
 
-The footer separates fresh input, cached reads, cache writes and output per model, reviewer and attempt. It uses terminal ACP counters, including auxiliary models when reported. Reasoning is part of output. An incomplete model breakdown falls back to the aggregate if available. Missing counters or costs remain unknown.
+The footer separates fresh input, cached reads, cache writes and output per model, reviewer and attempt. It uses terminal ACP counters, including auxiliary models when reported. Reasoning is part of output. An incomplete breakdown or conflicting output count falls back to the terminal aggregate when available. Model rows can split undifferentiated input into fresh and cached tokens. Missing counters or costs remain unknown.
 
 Use `-rates private-rates.json` to supply your own prices in USD per million tokens. Keys must match reported model IDs. Example with **fictional** prices:
 
@@ -82,8 +199,8 @@ Use `-rates private-rates.json` to supply your own prices in USD per million tok
 
 Provider cost and rate-card estimates describe overlapping usage. Neither is proof of a subscription charge. A subtotal shows how many attempts or model rows supplied the necessary data. Amounts do not include infrastructure or work outside this run.
 
-## Scope
+## Limits
 
-This version supports incremental review of several repositories in one invocation. Cross-repository architecture mapping, historical finding lifecycles, experiment management and independent verification of conclusions remain future work.
+Graphs combine partial source analysis with optional sampled traces and operator declarations. The evaluator does not infer all indirect dependencies, establish market consensus, run target workloads, confirm fixes or prove that all defects were found. Live self-review requires trusted local provider configuration.
 
 MIT licensed.

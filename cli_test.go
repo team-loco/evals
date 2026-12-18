@@ -35,6 +35,7 @@ echo '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inputTokens"
 		t.Fatal(err)
 	}
 	args := []string{"-acpx", adapter, "-cache", filepath.Join(dir, "cache"), "-retry", "testdata/broken.txt"}
+	args = append([]string{"-out", filepath.Join(dir, "first.json")}, args...)
 	cmd := exec.Command(bin, args...)
 	output, err := cmd.CombinedOutput()
 	if err == nil {
@@ -50,6 +51,11 @@ echo '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inputTokens"
 	if err := os.WriteFile(adapter, []byte(recovered), 0700); err != nil {
 		t.Fatal(err)
 	}
+	first, err := readBaseline(args[1])
+	if err != nil || !first.Partial || len(first.Attempts) != 3 || first.Usage.Tokens != 75 || len(first.Findings) != 1 {
+		t.Fatalf("bad partial export: %v %+v", err, first)
+	}
+	args[1] = filepath.Join(dir, "second.json")
 	output, err = exec.Command(bin, args...).CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "False success") || !strings.Contains(string(output), "**25 known tokens** across 1 attempts") || !strings.Contains(string(output), "1 reused reviews") {
 		t.Fatalf("expected cached evidence and one recovery: %v %s", err, output)

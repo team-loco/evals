@@ -70,9 +70,11 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":12,"inp
 	}
 	commit()
 	write(filepath.Join(repo, "ledger.go"), "DO_NOT_SEND")
+	sequence := 0
 	run := func(ok bool, flags ...string) string {
 		t.Helper()
-		args := []string{"-acpx", adapter, "-cache", filepath.Join(d, "cache")}
+		sequence++
+		args := []string{"-out", filepath.Join(d, fmt.Sprintf("%d.json", sequence)), "-acpx", adapter, "-cache", filepath.Join(d, "cache")}
 		cmd := exec.Command(bin, append(append(args, flags...), repo)...)
 		cmd.Env = append(os.Environ(), "CALLS="+calls, "PATH="+d+":"+os.Getenv("PATH"))
 		b, err := cmd.CombinedOutput()

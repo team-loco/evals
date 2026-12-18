@@ -1,0 +1,286 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"maps"
+	"os"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type systemConfig struct {
+	Requires    dependencies        `json:"requires"`
+	Outages     map[string][]string `json:"outages"`
+	Loads       []loadModel         `json:"loads"`
+	Flows       map[string][]string `json:"flows"`
+	Experiments []experiment        `json:"experiments"`
+}
+
+func readSystem(file string) (systemConfig, error) {
+	var config systemConfig
+	if file == "" {
+		return config, nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return config, err
+	}
+	if len(data) > maxBytes || strings.TrimSpace(string(data)) == "null" {
+		return config, fmt.Errorf("expected a system object up to 128 KiB")
+	}
+	return config, json.Unmarshal(data, &config, json.RejectUnknownMembers(true))
+}
+
+func specialists(u *unit) []assignment {
+	web, db, infra := false, false, false
+	for name := range u.sources {
+		switch path.Ext(name) {
+		case ".ts", ".tsx", ".js", ".jsx", ".vue", ".svelte", ".html", ".css", ".mjs":
+			web = true
+		case ".sql":
+			db = true
+		case ".yaml", ".yml", ".tf", ".tpl":
+			infra = true
+		}
+	}
+	roles := []assignment{
+		{"codex", "isolation", "Defensive design review. Trace tenant, privilege and data boundaries, least privilege, secrets lifecycle and audit evidence. Identify missing guarantees and compensating controls. No attack or exploit instructions."},
+		{"claude", "simplicity", "Trace each rule to its owner. Check redundant upstream validation only if all entry paths guarantee it. Challenge wrappers, generated bloat, parallel mechanisms, misleading terminology, and complexity that makes replacement expensive."},
+	}
+	if web {
+		roles = append(roles, assignment{"claude", "web", "Trace a user action through initial JS, lazy imports, rendering, network fan-out, caching and accessibility. Check scope and naming. Separate static estimates from measured latency and bytes."})
+	}
+	if db {
+		roles = append(roles, assignment{"codex", "database", "Trace queries, keys, cardinality, index order, write amplification, locks and retention. Separate invariants from API defaults. Compare 10k, 100k, 1M and 10M entities under explicit assumptions. Require workload evidence before declaring an index redundant."})
+	}
+	if infra {
+		roles = append(roles, assignment{"claude", "operations", "Challenge provider lock-in, supply-chain trust, rollout coupling, credential ownership, correlated failures, failover and restore. Trace which independent capabilities fail together and why. Defensive review only."})
+	}
+	return roles
+}
+
+type module struct {
+	files   map[string][]string
+	imports map[string][]string
+}
+
+func (inv *inventory) system(config systemConfig) error {
+	modules := map[string]*module{}
+	files := map[string][]string{}
+	owners := map[string]string{}
+	var topology []string
+	for _, u := range inv.units {
+		if u.coverage {
+			continue
+		}
+		u.roles = append(reviewers(u), specialists(u)...)
+		root, _, _ := strings.Cut(u.name, " [part ")
+		if modules[root] == nil {
+			modules[root] = &module{map[string][]string{}, map[string][]string{}}
+		}
+		m := modules[root]
+		for _, name := range slices.Sorted(maps.Keys(u.sources)) {
+			if _, ok := files[name]; ok {
+				return fmt.Errorf("duplicate source %s", name)
+			}
+			lines := u.sources[name]
+			files[name] = lines
+			m.files[name] = lines
+			var id string
+			switch path.Base(name) {
+			case "go.mod":
+				for _, line := range lines {
+					fields := strings.Fields(line)
+					if len(fields) >= 2 && fields[0] == "module" {
+						id = "go:" + strings.Trim(fields[1], `"`)
+						break
+					}
+				}
+				if id == "" {
+					inv.gaps = append(inv.gaps, "cannot identify "+name)
+				}
+			case "package.json":
+				var pkg struct {
+					Name         string            `json:"name"`
+					Dependencies map[string]string `json:"dependencies"`
+					Dev          map[string]string `json:"devDependencies"`
+				}
+				if err := json.Unmarshal([]byte(strings.Join(lines, "\n")), &pkg); err != nil {
+					inv.gaps = append(inv.gaps, "cannot parse "+name)
+					continue
+				}
+				if pkg.Name != "" {
+					id = "npm:" + pkg.Name
+				}
+				for _, deps := range []map[string]string{pkg.Dependencies, pkg.Dev} {
+					for dep := range deps {
+						m.imports["npm:"+dep] = []string{name}
+					}
+				}
+			default:
+				if path.Ext(name) == ".go" {
+					f, err := parser.ParseFile(token.NewFileSet(), name, strings.Join(lines, "\n"), parser.ImportsOnly)
+					if err != nil {
+						inv.gaps = append(inv.gaps, "cannot parse imports in "+name)
+						continue
+					}
+					for _, spec := range f.Imports {
+						value, err := strconv.Unquote(spec.Path.Value)
+						if err != nil {
+							return err
+						}
+						key := "go:" + value
+						m.imports[key] = append(m.imports[key], name)
+					}
+				}
+			}
+			if id != "" {
+				if prev, ok := owners[id]; ok && prev != root {
+					owners[id] = ""
+					inv.gaps = append(inv.gaps, "ambiguous module "+id)
+				} else {
+					owners[id] = root
+				}
+			}
+		}
+	}
+	for _, root := range slices.Sorted(maps.Keys(modules)) {
+		m := modules[root]
+		topology = append(topology, fmt.Sprintf("module %s (%d files)", root, len(m.files)))
+
+		for _, imp := range slices.Sorted(maps.Keys(m.imports)) {
+			key := imp
+			if strings.HasPrefix(imp, "go:") {
+				for {
+					if _, ok := owners[key]; ok {
+						break
+					}
+					i := strings.LastIndexByte(key, '/')
+					if i < 0 {
+						break
+					}
+					key = key[:i]
+				}
+			}
+			dest := owners[key]
+			if dest == "" || dest == root {
+				continue
+			}
+			topology = append(topology, fmt.Sprintf("%s -> %s via %s in %s", root, dest, imp, m.imports[imp][0]))
+			var producers []string
+			for name := range modules[dest].files {
+				if strings.HasPrefix(imp, "go:") {
+					if path.Dir(name) == path.Join(dest, strings.TrimPrefix(imp, key)) && path.Ext(name) == ".go" && !strings.HasSuffix(name, "_test.go") {
+						producers = append(producers, name)
+					}
+				} else if path.Base(name) == "package.json" {
+					producers = append(producers, name)
+				}
+			}
+			if strings.HasPrefix(imp, "npm:") {
+				inv.gaps = append(inv.gaps, root+" -> "+dest+" via "+imp+" compares manifests only. Declare a journey for runtime call sites.")
+			}
+			inv.boundary(root+" -> "+dest+" via "+imp, files, m.imports[imp], producers)
+		}
+	}
+	for _, flow := range slices.Sorted(maps.Keys(config.Flows)) {
+		selected := map[string][]string{}
+		if len(config.Flows[flow]) < 2 || strings.TrimSpace(flow) == "" {
+			return fmt.Errorf("flow %q needs a name and at least two selectors", flow)
+		}
+		for _, pattern := range config.Flows[flow] {
+			matched := false
+			for name, lines := range files {
+				ok, err := path.Match(pattern, name)
+				if err != nil {
+					return err
+				}
+				if ok {
+					selected[name] = lines
+					matched = true
+				}
+			}
+			if !matched {
+				return fmt.Errorf("flow %s unmatched selector %s", flow, pattern)
+			}
+		}
+		if len(selected) < 2 {
+			return fmt.Errorf("flow %s needs distinct endpoints", flow)
+		}
+		topology = append(topology, "declared journey "+flow+" via "+strings.Join(config.Flows[flow], " -> "))
+		inv.contextGroup(flow, selected, []assignment{
+			{"codex", "journey", "Follow this end-to-end journey: " + flow + ". Compare semantics, scope, naming, defaults, web/CLI decisions and API ownership. Explain where independent implementations can diverge and what moving a decision would cost."},
+			{"claude", "resilience", "Trace this journey through partial failures, retries, recovery and growth: " + flow + ". Challenge the need for each component and the cost of swapping it. Distinguish common fate from standalone outages."}})
+	}
+	if err := inv.simulate(config); err != nil {
+		return err
+	}
+	topology = append(topology, inv.runtime...)
+	inv.contextGroup("whole system", map[string][]string{"@topology": topology}, []assignment{
+		{"codex", "topology", "Question this system as a whole. Look for cycles, bottlenecks, tight coupling and ownership conflicts across modules. Separate static imports, declared requirements and sampled calls. Only declared requirements establish modeled dependency. Never infer runtime outages or absence from this map alone."},
+		{"claude", "alternatives", "Independently challenge architectural assumptions. What could be deleted or made replaceable? Consider operational cost and counterarguments. A static dependency does not prove a runtime dependency."}})
+	return inv.experiments(config.Experiments)
+}
+
+func (inv *inventory) contextGroup(name string, files map[string][]string, roles []assignment) {
+	size := 0
+	for file, lines := range files {
+		size += len(file) + len(strings.Join(lines, "\n"))
+	}
+	if size > maxBytes {
+		inv.gaps = append(inv.gaps, name+" exceeds 128 KiB joint context. Narrow the journey.")
+		return
+	}
+	inv.units = append(inv.units, &unit{name: name, sources: files, roles: roles})
+}
+
+// Keep both sides in every packet. Reuse the smallest counterpart when
+// only one side still has files. A split cannot establish every interaction.
+func (inv *inventory) boundary(name string, files map[string][]string, consumers, producers []string) {
+	if len(producers) == 0 {
+		inv.gaps = append(inv.gaps, name+" has no included implementation")
+		return
+	}
+	size := func(file string) int { return len(file) + len(strings.Join(files[file], "\n")) }
+	sides := [][]string{consumers, producers}
+	for _, names := range sides {
+		slices.Sort(names)
+		slices.SortStableFunc(names, func(a, b string) int { return size(a) - size(b) })
+	}
+	pos := [2]int{}
+	for part := 1; pos[0] < len(consumers) || pos[1] < len(producers); part++ {
+		packet := map[string][]string{}
+		room := maxBytes
+		start := pos
+		for i, names := range sides {
+			file := names[0]
+			if pos[i] < len(names) && size(names[pos[i]])+size(sides[1-i][0]) <= maxBytes && size(names[pos[i]]) <= room {
+				file = names[pos[i]]
+				pos[i]++
+			}
+			packet[file] = files[file]
+			room -= size(file)
+		}
+		if room < 0 || start == pos {
+			inv.gaps = append(inv.gaps, name+" has files too large to pair")
+			return
+		}
+		for i, names := range sides {
+			for pos[i] < len(names) && size(names[pos[i]]) <= room {
+				file := names[pos[i]]
+				pos[i]++
+				room -= size(file)
+				packet[file] = files[file]
+			}
+		}
+		if part == 2 {
+			inv.gaps = append(inv.gaps, name+" split across reviews. Some caller and implementation pairs remain unverified.")
+		}
+		inv.contextGroup(fmt.Sprintf("%s #%d", name, part), packet, []assignment{{"claude", "boundary", "Trace the producer and consumer together. Check contract ownership, duplicated work, inconsistent defaults, error propagation, independent deployment and failure coupling. Treat this as partial package context. Package names do not establish runtime traffic."}})
+	}
+}

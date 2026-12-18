@@ -10,12 +10,14 @@ import (
 )
 
 type finding struct {
-	provider string
-	Severity string `json:"severity"`
-	File     string `json:"file"`
-	Line     int    `json:"line"`
-	Quote    string `json:"quote"`
-	Issue    string `json:"issue"`
+	provider, author string
+	group            *unit
+	check            *finding
+	Severity         string `json:"severity"`
+	File             string `json:"file"`
+	Line             int    `json:"line"`
+	Quote            string `json:"quote"`
+	Issue            string `json:"issue"`
 }
 
 type review struct {
@@ -23,6 +25,7 @@ type review struct {
 }
 
 type report struct {
+	coverage         []string
 	reused, units    int
 	excluded         []string
 	snapshots, links []string
@@ -64,44 +67,38 @@ func (r report) print(out io.Writer, rates map[string]rate) error {
 	sort.SliceStable(r.Findings, func(i, j int) bool { return r.Findings[i].Severity < r.Findings[j].Severity })
 	for _, f := range r.Findings {
 		fmt.Fprintf(&b, "\n## %s · %s:%d · %s\n\n%s\n", f.Severity, plain(f.File), f.Line, f.provider, plain(f.Issue))
+		if v := f.check; v != nil {
+			fmt.Fprintf(&b, "\nChallenge · %s · %s:%d · %s\n", v.provider, plain(v.File), v.Line, plain(v.Issue))
+		}
 	}
 	fmt.Fprintln(&b, "\n## Usage\n\n| Provider | Agent | Attempt | Model | Fresh input | Cache read | Cache write | Output | Tokens | Estimated USD |\n|---|---|---:|---|---:|---:|---:|---:|---:|---:|")
-	var total int64
-	var reported, estimated float64
-	var costCount, priced, models, missing int
+	sum := r.usage(rates)
 	for _, a := range r.Attempts {
 		role := a.Role
 		if a.Error != "" {
 			role += " (failed)"
 		}
 		if len(a.Models) == 0 {
-			missing++
 			fmt.Fprintf(&b, "| %s | %s | %d | unknown | — | — | — | — | — | — |\n", a.Provider, role, a.Number)
 		}
 		for _, model := range slices.Sorted(maps.Keys(a.Models)) {
 			t := a.Models[model]
-			models++
-			total += t.Total
 			price := "—"
 			if rate, ok := rates[model]; ok {
 				amount := rate.estimate(t)
 				price = fmt.Sprintf("%.6f", amount)
-				estimated += amount
-				priced++
 			}
 			fmt.Fprintf(&b, "| %s | %s | %d | %s | %d | %d | %d | %d | %d | %s |\n", a.Provider, role, a.Number, plain(model), t.Input, t.Read, t.Write, t.Output, t.Total, price)
 		}
 	}
-	fmt.Fprintf(&b, "\n**%d known tokens** across %d attempts. %d attempts missing token data.\n", total, len(r.Attempts), missing)
+	fmt.Fprintf(&b, "\n**%d known tokens** across %d attempts. %d attempts missing token data.\n", sum.Tokens, len(r.Attempts), sum.Unknown)
 	for _, a := range r.Attempts {
 		if a.USD != nil {
-			costCount++
-			reported += *a.USD
 			fmt.Fprintf(&b, "\n- %s %s attempt %d reported $%.6f", a.Provider, a.Role, a.Number, *a.USD)
 		}
 	}
-	if costCount > 0 {
-		fmt.Fprintf(&b, "\n\nProvider-reported subtotal $%.6f (%d/%d attempts).\n", reported, costCount, len(r.Attempts))
+	if sum.Priced > 0 {
+		fmt.Fprintf(&b, "\n\nProvider-reported subtotal $%.6f (%d/%d attempts).\n", sum.Reported, sum.Priced, len(r.Attempts))
 	} else {
 		if len(r.Attempts) == 0 {
 			fmt.Fprintln(&b, "\nNo new provider calls or usage charges.")
@@ -109,10 +106,10 @@ func (r report) print(out io.Writer, rates map[string]rate) error {
 			fmt.Fprintln(&b, "\nProvider cost unknown.")
 		}
 	}
-	if priced > 0 {
-		fmt.Fprintf(&b, "\nRate-card subtotal $%.6f (%d/%d known model rows).\n", estimated, priced, models)
+	if sum.EstimatedRows > 0 {
+		fmt.Fprintf(&b, "\nRate-card subtotal $%.6f (%d/%d known model rows).\n", sum.Estimate, sum.EstimatedRows, sum.Rows)
 	} else if rates != nil {
-		fmt.Fprintf(&b, "\nRate-card cost unknown (0/%d known model rows).\n", models)
+		fmt.Fprintf(&b, "\nRate-card cost unknown (0/%d known model rows).\n", sum.Rows)
 	}
 	fmt.Fprintln(&b, "\nThese figures overlap. Do not add them. Actual subscription or invoice charges are unknown.")
 	_, err := io.WriteString(out, b.String())

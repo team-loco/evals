@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
 permissions:
   contents: read
 jobs:
@@ -19,3 +21,21 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+      - run: npm ci --ignore-scripts
+      - run: go build .
+      - run: ./evals -self -plan
+      - run: node viewer.test.mjs
+      - name: Evaluate trusted main with live providers
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.EVALS_LIVE_SELF == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          test -n "$OPENAI_API_KEY" && test -n "$ANTHROPIC_API_KEY" || exit 1
+          status=0
+          ./evals -self -retry -max-calls 24 -out "$RUNNER_TEMP/self.json" > "$RUNNER_TEMP/self.md" || status=$?
+          jq -r '"Self-review used \(.usage.tokens) known tokens. \(.gaps | length) gaps.",
+            (.findings | map(select(.group == "evaluator")) | group_by(.severity)[] |
+            "Observed \(length) \(.[0].severity) claims.")' "$RUNNER_TEMP/self.json" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.findings[]; .group != "evaluator" or (.severity != "P0" and .severity != "P1"))' "$RUNNER_TEMP/self.json"
+          exit "$status"

@@ -94,6 +94,9 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 		u := ev.Params.Update
 		switch u.Kind {
 		case "agent_message_chunk":
+			if stop != "" {
+				return "", fmt.Errorf("review text after terminal event")
+			}
 			message.WriteString(u.Content.Text)
 		case "usage_update":
 			if c := u.Cost; c != nil && c.Currency == "USD" && c.Amount != nil && *c.Amount >= 0 {
@@ -111,19 +114,28 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 		}
 		stop = res.Stop
 		models := make(map[string]tokens)
-		var accounted int64
+		var accounted tokens
+		// Count auxiliary rows only when a row accounts for the terminal total.
+		var hasMain bool
 		for _, m := range res.Meta.Quota.Models {
 			c := m.Count
 			t := tokens{c.Input, c.Read, c.Write + c.CodexWrite, c.Output, c.Total}
 			if _, dup := models[m.Model]; dup || m.Model == "" || !t.valid() {
-				return "", fmt.Errorf("ambiguous model usage")
+				models = nil
+				break
 			}
 			models[m.Model] = t
-			accounted += t.Total
+			accounted.Total += t.Total
+			accounted.Output += t.Output
+			accounted.Read += t.Read
+			accounted.Write += t.Write
+			if res.Usage != nil && res.Usage.matches(t) {
+				hasMain = true
+			}
 		}
 		if res.Usage != nil && !res.Usage.valid() {
 			models = nil
-		} else if res.Usage != nil && accounted < res.Usage.Total {
+		} else if res.Usage != nil && (models == nil || (!res.Usage.matches(accounted) && !hasMain)) {
 			models = map[string]tokens{"unattributed": *res.Usage}
 		}
 		a.Models = models
@@ -132,6 +144,18 @@ func (a *attempt) consume(r io.Reader) (string, error) {
 		return "", fmt.Errorf("missing successful terminal event")
 	}
 	return message.String(), nil
+}
+
+// Some terminal records fold all cache traffic into input. Detailed rows
+// can refine that split, but they cannot move tokens from input to output.
+func (t tokens) matches(rows tokens) bool {
+	if t.Total != rows.Total || t.Output != rows.Output {
+		return false
+	}
+	if t.Read == 0 && t.Write == 0 {
+		return true
+	}
+	return t.Read == rows.Read && t.Write == rows.Write
 }
 
 type rate struct {

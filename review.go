@@ -16,6 +16,9 @@ import (
 type assignment struct{ provider, role, focus string }
 
 func reviewers(u *unit) []assignment {
+	if u.roles != nil {
+		return u.roles
+	}
 	if u.coverage {
 		return []assignment{{"codex", "ci-scope", "Compare the supplied repository inventory with CI selection, including nested modules without tests. Test candidates are filename heuristics only. Distinguish indirect CI tasks from demonstrably skipped coverage. Cite workflow evidence or the @inventory summary."}}
 	}
@@ -43,6 +46,7 @@ type task struct {
 	key    string
 	prompt string
 	cached []finding
+	target *finding
 }
 
 type options struct {
@@ -68,7 +72,11 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 			return nil, err
 		}
 		for _, a := range reviewers(u) {
-			prompt := a.focus + "\n" + o.goal + rules + references + "\nSources:\n" + string(input)
+			format := rules
+			if a.role == "challenge" {
+				format = challengeFormat
+			}
+			prompt := a.focus + "\n" + o.goal + format + references + "\nSources:\n" + string(input)
 			key := digest([]byte(strings.Join([]string{"v1", o.epoch, o.bin, a.provider, a.role, prompt}, "\x00")))
 			t := task{assignment: a, unit: u, prompt: prompt, key: key}
 			if !o.refresh {
@@ -78,6 +86,9 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 				}
 				if cached != nil {
 					t.cached, err = validate(string(cached), u.sources)
+					if err == nil && a.role == "challenge" {
+						err = verdict(t.cached)
+					}
 					if err != nil {
 						return nil, fmt.Errorf("invalid review cache, rerun with -refresh: %w", err)
 					}
@@ -133,6 +144,9 @@ func (o options) execute(ctx context.Context, t task) report {
 	for n := 1; findings == nil; n++ {
 		a := attempt{Provider: t.provider, Role: t.role + " (" + plain(t.unit.name) + ")", Number: n}
 		result, err := a.execute(ctx, o.bin, t.prompt, t.unit.sources)
+		if err == nil && t.target != nil {
+			err = verdict(result)
+		}
 		if err != nil {
 			a.Error = err.Error()
 		}
@@ -154,12 +168,18 @@ func (o options) execute(ctx context.Context, t task) report {
 		}
 	}
 	for i := range findings {
+		findings[i].group = t.unit
+		findings[i].author = t.provider
 		findings[i].provider = t.provider + " / " + t.role
 		if t.cached != nil {
 			findings[i].provider += " (reused)"
 		}
 	}
-	r.Findings = findings
+	if t.target != nil {
+		t.target.check = &findings[0]
+	} else {
+		r.Findings = findings
+	}
 	return r
 }
 
@@ -183,6 +203,9 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 				calls += cost
 			}
 		}
+		if state == "pending" {
+			r.coverage = append(r.coverage, "pending · "+t.provider+" / "+t.role+" · "+t.unit.name)
+		}
 		if state != "pending" {
 			scheduled = append(scheduled, t)
 		}
@@ -198,7 +221,11 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 		return fmt.Errorf("plan needs up to %d provider calls, exceeds -max-calls %d", calls, o.limit)
 	}
 	if deferred > 0 {
-		r.Gaps = append(r.Gaps, fmt.Sprintf("%d pending reviews. Repeat with the same inputs to continue.", deferred))
+		hint := "Repeat with the same inputs to continue."
+		if o.refresh || o.ttl == 0 || o.limit < cost {
+			hint = "Enable cache reuse or increase -max-calls to finish the remaining work."
+		}
+		r.Gaps = append(r.Gaps, fmt.Sprintf("%d pending reviews. %s", deferred, hint))
 	}
 	tasks = scheduled
 	results := make([]report, len(tasks))
@@ -216,7 +243,15 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 	}
 	close(queue)
 	wg.Wait()
-	for _, res := range results {
+	for i, res := range results {
+		t := tasks[i]
+		state := "reviewed"
+		if len(res.Gaps) > 0 {
+			state = "incomplete"
+		} else if res.reused > 0 {
+			state = "reused"
+		}
+		r.coverage = append(r.coverage, state+" · "+t.provider+" / "+t.role+" · "+t.unit.name)
 		r.Gaps = append(r.Gaps, res.Gaps...)
 		r.Attempts = append(r.Attempts, res.Attempts...)
 		r.Findings = append(r.Findings, res.Findings...)
