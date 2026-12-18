@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"strings"
 	"testing"
 )
@@ -143,5 +144,71 @@ func TestDecisionEvidence(t *testing.T) {
 	inv = inventoryForFlow()
 	if err := inv.system(config); err != nil || len(inv.gaps) != 1 {
 		t.Fatal("unmeasured comparison not flagged", err, inv.gaps)
+	}
+}
+
+func TestFocusedJourney(t *testing.T) {
+	config := systemConfig{
+		ReviewFlow: "publish",
+		Flows:      map[string][]string{"publish": {"producer/release.md", "consumer/display.md"}, "other": {"producer/release.md", "other/note.md"}},
+		DependsOn:  map[string][]string{"consumer": {"producer"}},
+		Decisions:  map[string]decision{"publish": {Incumbent: "immediate", Alternative: "queued", Requirement: "durable"}},
+	}
+	plan := func(extra string, scope flowSelector) map[string]string {
+		t.Helper()
+		inv := inventory{units: []*unit{
+			{name: "producer", sources: map[string][]string{"producer/release.md": {"release contract"}, "producer/flags.md": {extra}}},
+			{name: "consumer", sources: map[string][]string{"consumer/display.md": {"display ready"}}},
+			{name: "other", sources: map[string][]string{"other/note.md": {"unrelated"}}},
+		}}
+		config.ReviewFlow = scope
+		err := inv.system(config)
+		if scope == "missing" {
+			if err == nil {
+				t.Fatal("unknown focus accepted")
+			}
+			return nil
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		tasks, err := (options{refresh: true}).tasks(inv, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if scope != "" && (len(tasks) != 4 || !strings.Contains(strings.Join(inv.gaps, " "), "outside dispatch scope")) {
+			t.Fatal("scope hidden or wrong dispatch", len(tasks), inv.gaps)
+		}
+		keys := map[string]string{}
+		for _, task := range tasks {
+			if scope != "" && (strings.Contains(task.prompt, "other/note.md") || !strings.Contains(task.prompt, "display ready") || !strings.Contains(task.prompt, "release contract")) {
+				t.Fatal("wrong endpoint selection", task.role)
+			}
+			if task.unit.name == "publish" || task.unit.name == "decision publish" {
+				keys[task.role] = task.key
+			}
+		}
+		return keys
+	}
+	first := plan("v1", "publish")
+	full := plan("v1", "")
+	changed := plan("v2", "publish")
+	if len(first) != 4 {
+		t.Fatal("missing journey or comparison reviewers")
+	}
+	for role, key := range first {
+		if full[role] != key || changed[role] == key {
+			t.Errorf("unexpected reuse for %s", role)
+		}
+	}
+	plan("v2", "missing")
+}
+
+func TestInvalidScopeCannotDispatchEverything(t *testing.T) {
+	for _, value := range []string{"null", `""`, `" "`} {
+		var c systemConfig
+		if json.Unmarshal([]byte(`{"reviewFlow":`+value+`}`), &c) == nil {
+			t.Error("invalid focus accepted", value)
+		}
 	}
 }

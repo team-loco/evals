@@ -339,3 +339,17 @@ The generated `config.json` binds trials to a Core revision in addition to the S
 ```sh
 ./evals -profile profiles/loco/review.md -config "$RUN/config.json" -policy "$POLICY" -rates "$RATES" -batch -max-calls 12 ../core ../fleet
 ```
+
+## Review one journey first
+
+Use the optional `reviewFlow` field to spend a small budget on a single named flow and its architecture comparison. For example, review worker delivery across Core and Fleet before dispatching module reviews.
+
+```sh
+mkdir -p reports
+jq '.reviewFlow = "worker delivery"' profiles/loco/system.json >reports/worker.json
+./evals -config reports/worker.json -profile profiles/loco/review.md -plan ../core ../fleet
+```
+
+Inspect the plan before removing `-plan`. The selector must name a configured flow. Blank, null and unknown names fail. Full discovery and policy checks still apply. Only that journey, its optional decision and their challenges go to providers. An intentionally scoped report stays partial and identifies how many groups are outside scope. Local experiment summaries can include results for other groups. The research inputs and profile still apply to every dispatched prompt.
+
+Omit the field to run the full system with the same profile, evidence and cache. The full run can reuse identical reviews. Changes to upstream dependencies still invalidate affected reviews. Selection limits dispatch, not authorization. Use a trusted policy to restrict inputs.
