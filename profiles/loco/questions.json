@@ -1,0 +1,57 @@
+{
+  "event publication": {
+    "topic": "noisy-neighbor",
+    "question": "How does a single tenant's event traffic affect other tenants' p99 latency? Trace lock scope, queue time, connection pool occupancy and cancellation. Preserve ordering and delivery guarantees.",
+    "target": "Keep other tenants' p99 flat at fixed capacity while one tenant publishes 100x more events. Account for where excess work waits and when it recovers."
+  },
+  "worker delivery": {
+    "topic": "swap-gitops",
+    "question": "Which deployment contracts depend on the reconciliation provider? Trace bootstrap, secrets, drift repair, upgrades, rollback and operator recovery.",
+    "target": "Swap Flux for Argo CD with zero API, CLI or dashboard file changes and no duplicated manifests. Identify the first contract that makes this impossible."
+  },
+  "dashboard startup": {
+    "topic": "pay-per-route",
+    "question": "What code and requests are necessary for the first usable screen? Include authentication, direct links, accessibility and lazy navigation.",
+    "target": "Load zero bytes belonging only to unvisited routes. Halve cold interaction time without making the next navigation slower. Count preloads and background work."
+  },
+  "readiness and routing": {
+    "topic": "partial-outage",
+    "question": "Which routes truly need each dependency? Compare readiness decisions with operation-level requirements and fail-closed behavior.",
+    "target": "Sustain a one-hour dependency outage with zero lost independent requests, zero false successes and no extra replicas. Explain the recovery surge."
+  },
+  "deployment status": {
+    "topic": "constant-read",
+    "question": "How does status read cost grow with deployment history, regions and replicas? Account for late and out-of-order updates.",
+    "target": "Show correct current status in one bounded read with ten million historical deployments. Count any new writes, storage and repair work."
+  },
+  "deployment terminology": {
+    "topic": "one-vocabulary",
+    "question": "Where are artifact identity, tag, digest, build and deployment identifiers interpreted differently across API, CLI and web?",
+    "target": "Make a user able to identify the exact running artifact across every surface with zero client-side inference, even for mutable tags and partial rollouts."
+  },
+  "build delivery": {
+    "topic": "no-rebuild",
+    "question": "Which inputs determine build identity, and when can outputs be reused without compromising provenance or tenant isolation?",
+    "target": "Make 1,000 simultaneous identical requests within one trust boundary require one build and zero redundant uploads. Preserve cancellation, secrets and accounting."
+  },
+  "workload convergence": {
+    "topic": "idle-cost",
+    "question": "Which reconciliation work happens when desired state has not changed? Trace event loss, restarts and recovery.",
+    "target": "Make a million healthy idle workloads produce zero periodic writes while still detecting drift after a lost notification within a bounded deadline."
+  },
+  "telemetry retention": {
+    "topic": "storage-budget",
+    "question": "Which telemetry costs come from physical layout, cardinality, indexing, retention and duplicate delivery? Preserve query semantics.",
+    "target": "Cut storage by 90% without dropping a single event, shortening retention, sacrificing tail freshness or moving the bill into query compute."
+  },
+  "request authorization": {
+    "topic": "fresh-permissions",
+    "question": "Which resolution steps repeat on authorized requests? Identify every trusted boundary and how revocation propagates.",
+    "target": "Eliminate per-request database round trips while enforcing immediate revocation and fail-closed isolation during a partition. Explain any irreducible consistency cost."
+  },
+  "deploy defaults": {
+    "topic": "one-owner",
+    "question": "Who owns each deployment default across clients, API and storage? Account for omitted, explicitly zero and previously persisted values.",
+    "target": "Change a product default in one place with zero changes to SQL or clients and no change to existing deployments or offline validation guarantees."
+  }
+}

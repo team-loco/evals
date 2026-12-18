@@ -36,16 +36,18 @@ func (f *flowSelector) UnmarshalJSON(data []byte) error {
 }
 
 type systemConfig struct {
-	StretchGoals bool                `json:"stretchGoals,omitempty"`
-	ReviewFlow   flowSelector        `json:"reviewFlow,omitempty"`
-	Decisions    map[string]decision `json:"decisions"`
-	DependsOn    map[string][]string `json:"dependsOn"`
-	LockTrials   []lockTrial         `json:"lockTrials"`
-	Requires     dependencies        `json:"requires"`
-	Outages      map[string][]string `json:"outages"`
-	Loads        []loadModel         `json:"loads"`
-	Flows        map[string][]string `json:"flows"`
-	Experiments  []experiment        `json:"experiments"`
+	Brainstorm      bool                `json:"brainstorm,omitempty"`
+	StretchQuestion stretchQuestion     `json:"stretchQuestion,omitzero"`
+	StretchGoals    bool                `json:"stretchGoals,omitempty"`
+	ReviewFlow      flowSelector        `json:"reviewFlow,omitempty"`
+	Decisions       map[string]decision `json:"decisions"`
+	DependsOn       map[string][]string `json:"dependsOn"`
+	LockTrials      []lockTrial         `json:"lockTrials"`
+	Requires        dependencies        `json:"requires"`
+	Outages         map[string][]string `json:"outages"`
+	Loads           []loadModel         `json:"loads"`
+	Flows           map[string][]string `json:"flows"`
+	Experiments     []experiment        `json:"experiments"`
 }
 
 func readSystem(file string) (systemConfig, error) {
@@ -225,8 +227,9 @@ func (inv *inventory) system(config systemConfig) error {
 	}
 	var focused []*unit
 	focus := string(config.ReviewFlow)
-	if config.StretchGoals && focus == "" {
-		return fmt.Errorf("stretchGoals requires reviewFlow to bound the experiment")
+	experimental, err := config.experimentalReviews(focus)
+	if err != nil {
+		return err
 	}
 	if focus != "" {
 		if _, ok := config.Flows[focus]; !ok {
@@ -272,9 +275,9 @@ func (inv *inventory) system(config systemConfig) error {
 				return err
 			}
 		}
-		if flow == focus && config.StretchGoals {
+		if flow == focus && len(experimental) > 0 {
 			start = len(inv.units)
-			inv.contextGroup("Experimental · "+flow, selected, stretchReviews(flow))
+			inv.contextGroup("Experimental · "+flow, selected, experimental)
 		}
 		if flow == focus {
 			focused = slices.Clone(inv.units[start:])
@@ -386,8 +389,12 @@ func stretchReviews(flow string) []assignment {
 		{"codex", "size", "Where does code repeat or implement work the system can avoid? Identify the responsibility, its necessary owner, and the net production lines involved. Count displaced work, dependencies and generated code. Exclude formatting, comments, tests and documentation from savings.", "Aim to eliminate 50% of the production lines for this journey. Question entire layers, even if the target looks impossible."},
 		{"claude", "latency", "Where does avoidable work dominate end-to-end p95 latency? Trace the critical path, fan-out and remaining lower bound. Specify workload, concurrency, cold and warm conditions, resource costs and a repeatable comparison.", "Aim to make this journey 100x faster at p95. Question the entire algorithm and data flow, even if the target looks impossible."},
 	} {
-		base := "Review the journey " + flow + ". " + goal.question + " Preserve every feature, API contract, error behavior, tenant boundary, durability and recovery guarantee. Report only a demonstrated source of waste. Describe the smallest counterfactual that explains it, the strongest reason it may be necessary, and a falsifiable parity and measurement test. Label estimates and unknowns. Never claim a target was achieved or invent measurements. Never issue a finding merely because a target is unmet."
-		roles = append(roles, assignment{goal.provider, "control-" + goal.topic, base}, assignment{goal.provider, "stretch-" + goal.topic, base + " " + goal.target})
+		roles = append(roles, pairedQuestion(flow, goal.provider, stretchQuestion{goal.topic, goal.question, goal.target})...)
 	}
 	return roles
+}
+
+func pairedQuestion(flow, provider string, q stretchQuestion) []assignment {
+	base := "Review the journey " + flow + ". " + q.Question + " Preserve every feature, API contract, error behavior, tenant boundary, durability and recovery guarantee. Report only a source-backed constraint or cost. Describe the smallest counterfactual that explains it, the strongest reason it may be necessary, and a falsifiable parity and measurement test. Label estimates and unknowns. Never claim a target was achieved or invent measurements. Never issue a finding merely because a target is unmet."
+	return []assignment{{provider, "control-" + q.Topic, base}, {provider, "stretch-" + q.Topic, base + " " + q.Target}}
 }

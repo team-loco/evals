@@ -333,7 +333,14 @@ func (u *unit) validate(text string) ([]finding, error) {
 	if json.Unmarshal([]byte(text), &result, json.RejectUnknownMembers(true)) != nil || result.Findings == nil {
 		return nil, errors.New("invalid findings JSON")
 	}
+	brainstorm := len(u.roles) > 0 && u.roles[0].role == "brainstorm"
+	if brainstorm && len(result.Findings) > 3 {
+		return nil, errors.New("too many brainstorm proposals")
+	}
 	for _, f := range result.Findings {
+		if (f.Proposal.Topic != "") != brainstorm {
+			return nil, errors.New("proposal required only for brainstorm reviews")
+		}
 		lines := u.sources[f.File]
 		index := f.Line - u.offsets[f.File] - 1
 		if index < 0 || index >= len(lines) || !meaningfulQuote(f.Quote) || !strings.Contains(lines[index], f.Quote) {

@@ -27,9 +27,22 @@ func TestBrainstormThenSelect(t *testing.T) {
 	}
 	const proposal = `{"topic":"queue","question":"What determines queue depth?","target":"Keep the queue empty at peak."}`
 	const observation = `{"issue":"Pending work grows","file":"a","line":1,"quote":"read(queue)","severity":"P2"}`
-	for _, a := range tasks {
-		if strings.Contains(a.prompt, "private") || !strings.Contains(a.prompt, "ack(queue)") {
+	if tasks[0].provider == tasks[1].provider {
+		t.Fatal("brainstorm lacks independent providers")
+	}
+	var exported struct {
+		Proposal jsontext.Value `json:"proposal"`
+	}
+	checkScope := func(a task) {
+		t.Helper()
+		if strings.Contains(a.prompt, "private") || !strings.Contains(a.prompt, "read(queue)") || !strings.Contains(a.prompt, "ack(queue)") {
 			t.Fatal("wrong scope")
+		}
+	}
+	for _, a := range tasks {
+		checkScope(a)
+		if !strings.Contains(a.prompt, `"proposal"`) {
+			t.Fatal("missing proposal instructions")
 		}
 		if _, err := a.unit.validate(`{"findings":[` + observation + `]}`); err == nil {
 			t.Fatal("accepted missing question")
@@ -41,23 +54,36 @@ func TestBrainstormThenSelect(t *testing.T) {
 		fs[0].group = a.unit
 		d := (report{Findings: fs}).document(inventory{}, nil)
 		b, err := json.Marshal(d.Findings[0])
-		if err != nil || !strings.Contains(string(b), "Keep the queue empty") {
+		if err != nil || json.Unmarshal(b, &exported) != nil {
 			t.Fatal("proposal lost", err)
 		}
 	}
-	tasks, err = plan(`{` + scope + `,"stretchQuestion":` + proposal + `}`)
+	tasks, err = plan(`{` + scope + `,"stretchQuestion":` + string(exported.Proposal) + `}`)
 	if err != nil || len(tasks) != 4 {
 		t.Fatal(err, len(tasks))
 	}
 	seen := map[string]bool{}
 	for _, a := range tasks {
+		checkScope(a)
 		if !strings.Contains(a.prompt, "What determines queue depth?") || strings.Contains(a.prompt, "Keep the queue empty") != strings.HasPrefix(a.role, "stretch-") {
 			t.Fatal("wrong comparison", a.role)
 		}
 		seen[a.provider+"/"+a.role] = true
 	}
-	if len(seen) != 4 {
-		t.Fatal("missing pair")
+	for _, provider := range []string{"codex", "claude"} {
+		if !seen[provider+"/control-queue"] || !seen[provider+"/stretch-queue"] {
+			t.Fatal("missing pair", provider)
+		}
+	}
+	for _, extra := range []string{`"brainstorm":true`, `"stretchGoals":true`} {
+		if _, err := plan(`{` + scope + `,` + extra + `,"stretchQuestion":` + proposal + `}`); err == nil {
+			t.Fatal("conflicting modes", extra)
+		}
+	}
+	for _, field := range []string{"What determines queue depth?", "Keep the queue empty at peak."} {
+		if _, err := plan(`{` + scope + `,"stretchQuestion":` + strings.Replace(proposal, field, " ", 1) + `}`); err == nil {
+			t.Fatal("blank question or target")
+		}
 	}
 	for _, bad := range []string{`{"brainstorm":true}`, `{"stretchQuestion":` + proposal + `}`, `{` + scope + `,"brainstorm":true,"stretchGoals":true}`, `{` + scope + `,"stretchQuestion":{}}`, `{` + scope + `,"stretchQuestion":null}`} {
 		if _, err := plan(bad); err == nil {

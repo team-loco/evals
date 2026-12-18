@@ -420,6 +420,43 @@ Open the separate JSON in the viewer. The Experimental group identifies the jour
 
 Group claims by underlying cause. Which independently supported issues appeared only under pressure? Count disputed claims, unknowns, token cost and duplicate observations as well. A supported observation establishes neither feasibility nor the size of the gain. Verify behavior parity and collect paired workload measurements separately before attributing a speedup. One pair cannot establish that a prompting strategy works generally.
 
+### Pick a predefined question or invent one
+
+The [Loco question library](profiles/loco/questions.json) includes one experiment per journey. For example, could unrelated tenants keep their p99 latency under a 100× traffic imbalance? Could a deployment provider be replaced without editing clients? Targets are deliberately demanding. A constraint that makes one impossible can itself be useful evidence.
+
+```sh
+mkdir -p reports
+jq --arg flow 'event publication' --slurpfile library profiles/loco/questions.json \
+  '.reviewFlow=$flow | .stretchQuestion=$library[0][$flow]' profiles/loco/system.json >reports/trial.json
+./evals -plan -config reports/trial.json -profile profiles/loco/review.md ../core ../fleet
+```
+
+For a custom question set `stretchQuestion` to an object with a lowercase topic slug, a neutral `question` and an ambitious `target`. Each provider gets both arms. Keep the target out of the neutral question. Use only one of stretchQuestion, brainstorm and stretchGoals per run.
+
+### Ask agents for new questions
+
+```sh
+mkdir -p reports
+jq '.reviewFlow="event publication" | .brainstorm=true' profiles/loco/system.json >reports/ideas.json
+./evals -plan -config reports/ideas.json -profile profiles/loco/review.md ../core ../fleet
+# Live review sends selected sources and the profile to providers.
+./evals -config reports/ideas.json -profile profiles/loco/review.md -max-calls 8 \
+  -out reports/proposals.json ../core ../fleet >reports/proposals.md
+```
+
+The scoped run exits nonzero. Inspect gaps and review each proposal as untrusted input. Codex and Claude each propose up to three new questions grounded in cited constraints. The independent verdict addresses the observed problem. It cannot validate an imagined improvement. No proposed trial starts automatically.
+
+```sh
+jq '.findings | to_entries[] | {index:.key, proposal:.value.proposal}' reports/proposals.json
+# Replace 0 with a reviewed selection. The plan shows scope before any live dispatch.
+jq --argjson i 0 --slurpfile r reports/proposals.json \
+  'del(.brainstorm) | .stretchQuestion=($r[0].findings[$i].proposal // error("missing proposal"))' \
+  reports/ideas.json >reports/trial.json
+./evals -plan -config reports/trial.json -profile profiles/loco/review.md ../core ../fleet
+```
+
+To run the selected question replace `-plan` with `-max-calls 12 -out reports/results.json`. Check that the same journey is selected. As above, grouping and challenger verdicts help compare observations. They cannot establish performance gains.
+
 ## Measure startup from two trusted static builds
 
 Use a local installation of Chrome and two dedicated, self-contained build directories. Choose a selector that becomes visible when the same user action is possible in both builds. Use synthetic data. Neither directory should contain private files. This optional runner executes JavaScript in Chrome. Request interception is not an OS sandbox. Only run trusted builds.
