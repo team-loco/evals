@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright-core'
@@ -51,6 +51,46 @@ printf '%s\\n' '${JSON.stringify(update)}' '{"result":{"stopReason":"end_turn","
   await page.locator('input[type=file]').setInputFiles('package.json')
   await page.getByRole('alert').waitFor()
   await page.getByText('partial.json',{exact:true}).waitFor()
+  const fixture=join(dir,'behavior.json')
+  const config=join(dir,'scope.json')
+  writeFileSync(config,JSON.stringify({flows:{release:['testdata/broken.txt','go.mod']},reviewFlow:'release',productQuestions:{release:'Should one passing check publish?'}}))
+  const behaviorClaim={...findings[0],issue:'A partial pass can publish.',behavior:{promise:'All checks pass',counterexample:'One of two passes',tradeoff:'Optional checks can block release',decision:'Identify required checks'}}
+  const event=f=>JSON.stringify({params:{update:{sessionUpdate:'agent_message_chunk',content:{text:JSON.stringify({findings:[f]})}}}})
+  const verdict=event({...findings[0],issue:'SUPPORTED A partial pass publishes.'})
+  writeFileSync(adapter,`#!/bin/sh
+prompt=$(cat)
+case "$prompt" in
+ *"Act as an independent challenger"*)
+   case "$prompt" in
+    *"Identify required checks"*) case "$*" in *" claude exec") ;; *) exit 1 ;; esac ;;
+    *"A partial pass can publish."*) exit 1 ;;
+   esac
+   printf '%s\\n' '${verdict}' ;;
+ *"Product behavior for release"*) printf '%s\\n' '${event(behaviorClaim)}' ;;
+ *) printf '%s\\n' '${event({...findings[0],issue:'Ordinary review'})}' ;;
+esac
+printf '%s\\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":20,"inputTokens":20}}}'
+`)
+  const run=spawnSync('./evals',['-cache',dir,'-acpx',adapter,'-config',config,'-out',fixture,'testdata/broken.txt','go.mod'])
+  assert.equal(run.status,1)
+  const report=JSON.parse(readFileSync(fixture,'utf8'))
+  assert.equal(report.gaps.length,1)
+  const claim=report.findings.find(f=>f.behavior)
+  assert.deepEqual(claim.behavior,behaviorClaim.behavior)
+  assert.match(claim.challenge.reviewer,/claude/)
+  assert.match(claim.challenge.issue,/^SUPPORTED /)
+  await page.locator('input[type=file]').setInputFiles(fixture)
+  await page.getByText('Ordinary review',{exact:true}).first().waitFor()
+  const behavior=page.getByRole('button',{name:'Product behavior'})
+  await behavior.click()
+  assert.equal(await page.locator('article').count(),1)
+  for(const part of Object.values(claim.behavior))await page.getByText(part,{exact:true}).waitFor()
+  await page.getByLabel('Severity').selectOption('P0')
+  await page.getByText('No matching findings.').waitFor()
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.locator('input[type=file]').setInputFiles(out)
+  await behavior.waitFor({state:'hidden'})
+  assert.equal(await page.locator('article').count(),2)
   assert.deepEqual(errors,[])
 } finally {
   await browser?.close()

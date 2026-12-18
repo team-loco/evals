@@ -33,6 +33,9 @@ nav{border-bottom:1px solid var(--line);margin:20px 0 16px;gap:8px;padding-botto
 .row{gap:8px;margin:10px 0}
 input{flex:1;min-width:160px}
 article,section{border:1px solid var(--line);background:var(--surface);border-radius:10px;margin:12px 0;padding:18px 22px}
+dl{display:grid;grid-template-columns:145px 1fr;gap:8px 14px;margin:12px 0 16px}
+dt{font-weight:600}
+dd{margin:0}
 article .row{margin:0 0 10px}
 code,pre{font:13px/1.55 ui-monospace,monospace;white-space:pre-wrap}
 pre{background:var(--soft);padding:10px 14px;border-radius:6px;margin:6px 0}
@@ -45,7 +48,7 @@ details p{margin-top:8px}
 .scroll{overflow:auto}
 table{font-size:13px;text-align:left;width:100%;white-space:nowrap;border-collapse:collapse}
 td,th{padding:9px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-@media(max-width:600px){header{gap:8px}header small{display:none}article,section{padding:14px}nav{gap:5px}nav button{padding:6px 9px}#stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}h1{font-size:23px}input{flex-basis:100%}}
+@media(max-width:600px){dl{display:block}dd{margin-bottom:10px}header{gap:8px}header small{display:none}article,section{padding:14px}nav{gap:5px}nav button{padding:6px 9px}#stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}h1{font-size:23px}input{flex-basis:100%}}
 </style>
 </head>
 <body>
@@ -84,12 +87,15 @@ function list(parent,title,values){
  add(section,'h2',title+' · '+values.length)
  for(const v of values)add(section,'p',v)
 }
+const behaviorTab='Product behavior'
+const behaviorFields={promise:'User expectation',counterexample:'What goes wrong',tradeoff:'Tradeoff',decision:'Decision'}
 function findings(parent){
  const term=$('#search').value.toLowerCase().trim()
  const priority=$('#severity').value
  const verdict=$('#status').value.toUpperCase()
  let count=0
  for(const f of data.findings){
+ if(tab===behaviorTab&&!f.behavior)continue
  const state=f.challenge?.issue.split(' ')[0]||'UNCHECKED'
  if(priority&&priority!==f.severity||verdict&&verdict!==state)continue
  if(term&&!JSON.stringify(f).toLowerCase().includes(term))continue
@@ -97,8 +103,16 @@ function findings(parent){
  const card=add(parent,'article','')
  const row=add(card,'div','','row')
  add(row,'b',f.severity,f.severity<'P2'?'high':'')
- add(row,'small',[f.reviewer,f.group,f.comparison].filter(Boolean).join(' · '))
+ const reviewer=f.behavior?f.reviewer.replace(' / product-behavior',''):f.reviewer
+ add(row,'small',[reviewer,f.group,f.comparison].filter(Boolean).join(' · '))
  add(card,'p',f.issue)
+ if(f.behavior){
+ const details=add(card,'dl','')
+ for(const [key,label] of Object.entries(behaviorFields)){
+ add(details,'dt',label)
+ add(details,'dd',f.behavior[key])
+ }
+ }
  evidence(card,f)
  if(f.challenge){
  const more=add(card,'details','')
@@ -131,9 +145,10 @@ function usage(parent){
 function render(){
  const box=$('#content')
  box.replaceChildren()
- $('#filters').hidden=tab!=='Findings'
+ const showFindings=tab==='Findings'||tab===behaviorTab
+ $('#filters').hidden=!showFindings
  for(const button of document.querySelectorAll('nav button'))button.setAttribute('aria-pressed',button.textContent===tab)
- if(tab==='Findings')findings(box)
+ if(showFindings)findings(box)
  if(tab==='Coverage'){
  add(box,'p',data.groups+' groups · '+data.reused+' reviews reused · '+data.excluded.length+' paths excluded')
  list(box,'Coverage gaps',data.gaps)
@@ -153,7 +168,8 @@ function render(){
  if(tab==='Usage')usage(box)
 }
 function valid(d){
- const obs=f=>f&&typeof f.file==='string'&&typeof f.issue==='string'&&typeof f.quote==='string'&&typeof f.reviewer==='string'&&Number.isInteger(f.line)&&/^P[0-3]$/.test(f.severity)
+ const analysis=b=>b===undefined||(b&&Object.keys(behaviorFields).every(k=>typeof b[k]==='string'&&b[k].trim()))
+ const obs=f=>f&&analysis(f.behavior)&&typeof f.file==='string'&&typeof f.issue==='string'&&typeof f.quote==='string'&&typeof f.reviewer==='string'&&Number.isInteger(f.line)&&/^P[0-3]$/.test(f.severity)
  return (d?.coverage===undefined||Array.isArray(d.coverage))&&d?.version===1&&typeof d.created==='string'&&typeof d.partial==='boolean'&&['findings','attempts','snapshots','gaps','experiments','references','topology','excluded','unobserved'].every(k=>Array.isArray(d[k]))&&d.findings.every(f=>obs(f)&&(!f.challenge||obs(f.challenge)))&&d.attempts.every(a=>a&&a.Models&&typeof a.Models==='object'&&Object.values(a.Models).every(t=>t&&typeof t==='object')&&(a.USD==null||Number.isFinite(a.USD)))&&['tokens','reportedAttempts','reportedUSD','estimatedUSD','unknown','modelRows','estimatedRows'].every(k=>Number.isFinite(d.usage?.[k]))
 }
 async function load(file){
@@ -178,13 +194,18 @@ async function load(file){
  add(block,'b',value,label==='Coverage'&&d.partial?'high':'')
  }
  for(const el of document.querySelectorAll('#filters>*'))el.value=''
+ const nav=$('nav')
+ nav.replaceChildren()
+ const sections=['Findings']
+ if(d.findings.some(f=>f.behavior))sections.push(behaviorTab)
+ sections.push('Coverage','History','Usage')
+ for(const name of sections)add(nav,'button',name).onclick=()=>{tab=name;render()}
  tab='Findings'
  render()
  }catch{
  if(id===serial)$('#error').textContent='Could not open '+file.name+'. Choose a valid evals v1 JSON report.'
  }
 }
-for(const name of ['Findings','Coverage','History','Usage'])add($('nav'),'button',name).onclick=()=>{tab=name;render()}
 $('#choose').onclick=$('#open').onclick=()=>$('#picker').click()
 $('#picker').onchange=e=>{if(e.target.files.length)load(e.target.files[0]);e.target.value=''}
 $('#filters').oninput=render

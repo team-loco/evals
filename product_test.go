@@ -22,6 +22,15 @@ func TestProductBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ordinary, err := plan(`{"billing":"Who pays?"}`)
+	if err != nil || len(ordinary) != 2 || len(tasks) != 3 {
+		t.Fatal("expected only selected question in addition to normal reviews", err)
+	}
+	for _, a := range ordinary {
+		if a.role == behaviorRole {
+			t.Fatal("product review enabled outside configured journey")
+		}
+	}
 	var product task
 	for _, a := range tasks {
 		if strings.Contains(a.prompt, "unrelated input") || strings.Contains(a.prompt, "Who pays?") {
@@ -42,8 +51,10 @@ func TestProductBehavior(t *testing.T) {
 	if _, err := check(product, ""); err == nil {
 		t.Fatal("accepted shallow review")
 	}
-	if _, err := check(product, strings.Replace(analysis, "Saved settings may be drafts.", " ", 1)); err == nil {
-		t.Fatal("missing tradeoff")
+	for _, field := range []string{"Saved settings may be drafts.", "Settings survive a copy.", "The copy has no rollout.", "Require explicit publication."} {
+		if _, err := check(product, strings.Replace(analysis, field, " ", 1)); err == nil {
+			t.Fatal("missing field", field)
+		}
 	}
 	for _, a := range tasks {
 		if a.role != "product-behavior" {

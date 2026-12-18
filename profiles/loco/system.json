@@ -68,6 +68,17 @@
       "core/cmd/loco/infra/deploy.go",
       "core/api/service/deploy.go",
       "core/api/queries/deployment.sql"
+    ],
+    "variable references": [
+      "core/docs/content/operations/variables.md",
+      "core/api/service/variables.go",
+      "core/api/queries/secret.sql",
+      "core/api/queries/resource_environment.sql",
+      "core/api/service/deployment_environment.go",
+      "core/api/service/environment_copy.go",
+      "core/api/service/resource.go",
+      "core/api/pkg/varref/varref.go",
+      "core/api/service/variables_db_test.go"
     ]
   },
   "dependsOn": {
@@ -87,5 +98,19 @@
       "alternative": "navigation-triggered loading with intent prefetch",
       "requirement": "Minimize JavaScript before first useful interaction while keeping subsequent navigation responsive on slow links."
     }
+  },
+  "productQuestions": {
+    "variable references": "Should one resource implicitly inherit another resource's variables at all? Compare an explicit shared setting with resolving a reference from saved intent, deployment history or actual runtime state. Verify which sources exist in this revision. Test a copy before the first deployment and a canceled update where the saved and serving values differ. Separate ordinary variables from generated connection outputs and secret bindings. Check preview, deployment and replay consistency. When should resolution refuse to guess?",
+    "deployment terminology": "Does a friendly version label hide which artifact is actually serving during a mixed rollout? What identity must remain visible?",
+    "worker delivery": "Is a single supported reconciler a deliberate operational guarantee or an installation convenience that restricts who can run the platform?",
+    "event publication": "Which ordering guarantee does the user actually need? Does simplifying event consumption justify delaying independent work?",
+    "readiness and routing": "Does one ready flag give a truthful answer for all operations? Which failures justify removing the entire replica?",
+    "deployment status": "Can a single success label imply traffic is serving the requested revision before that is true across all regions?",
+    "build delivery": "What should a successful build promise about the artifact that will actually deploy? Can reuse hide a changed input?",
+    "workload convergence": "When can automatic reconciliation undo an intentional user action? Which state should prevail after retries or delayed observations?",
+    "telemetry retention": "What does a retention period promise about query visibility versus physical deletion? Is the distinction visible where it matters?",
+    "dashboard startup": "Does preloading for faster navigation impose work on users who never visit those routes? What observable benefit justifies it?",
+    "request authorization": "Does implicit access through a parent grant more than a user could reasonably expect? Which authority must decide after revocation?",
+    "deploy defaults": "Does filling in missing fields turn omission into an explicit reset? Compare first deployment, partial edits and subsequent changes to defaults."
   }
 }

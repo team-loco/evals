@@ -53,5 +53,10 @@
     "topic": "one-owner",
     "question": "Who owns each deployment default across clients, API and storage? Account for omitted, explicitly zero and previously persisted values.",
     "target": "Change a product default in one place with zero changes to SQL or clients and no change to existing deployments or offline validation guarantees."
+  },
+  "variable references": {
+    "topic": "independent-copy",
+    "question": "What state determines each referenced value on a fresh deployment and a replay? Trace missing bindings and access checks.",
+    "target": "Make deployment order irrelevant after an environment copy without reading a draft, silently substituting an old value or changing an existing deployment."
   }
 }

@@ -36,18 +36,19 @@ func (f *flowSelector) UnmarshalJSON(data []byte) error {
 }
 
 type systemConfig struct {
-	Brainstorm      bool                `json:"brainstorm,omitempty"`
-	StretchQuestion stretchQuestion     `json:"stretchQuestion,omitzero"`
-	StretchGoals    bool                `json:"stretchGoals,omitempty"`
-	ReviewFlow      flowSelector        `json:"reviewFlow,omitempty"`
-	Decisions       map[string]decision `json:"decisions"`
-	DependsOn       map[string][]string `json:"dependsOn"`
-	LockTrials      []lockTrial         `json:"lockTrials"`
-	Requires        dependencies        `json:"requires"`
-	Outages         map[string][]string `json:"outages"`
-	Loads           []loadModel         `json:"loads"`
-	Flows           map[string][]string `json:"flows"`
-	Experiments     []experiment        `json:"experiments"`
+	ProductQuestions map[string]string   `json:"productQuestions,omitempty"`
+	Brainstorm       bool                `json:"brainstorm,omitempty"`
+	StretchQuestion  stretchQuestion     `json:"stretchQuestion,omitzero"`
+	StretchGoals     bool                `json:"stretchGoals,omitempty"`
+	ReviewFlow       flowSelector        `json:"reviewFlow,omitempty"`
+	Decisions        map[string]decision `json:"decisions"`
+	DependsOn        map[string][]string `json:"dependsOn"`
+	LockTrials       []lockTrial         `json:"lockTrials"`
+	Requires         dependencies        `json:"requires"`
+	Outages          map[string][]string `json:"outages"`
+	Loads            []loadModel         `json:"loads"`
+	Flows            map[string][]string `json:"flows"`
+	Experiments      []experiment        `json:"experiments"`
 }
 
 func readSystem(file string) (systemConfig, error) {
@@ -236,6 +237,11 @@ func (inv *inventory) system(config systemConfig) error {
 			return fmt.Errorf("unknown reviewFlow %q", focus)
 		}
 	}
+	for flow, question := range config.ProductQuestions {
+		if _, ok := config.Flows[flow]; !ok || !validPrompt(question) {
+			return fmt.Errorf("productQuestions needs a declared journey and a question of 1 to 1500 bytes for %q", flow)
+		}
+	}
 	for flow := range config.Decisions {
 		if _, ok := config.Flows[flow]; !ok {
 			return fmt.Errorf("decision requires a matching flow %q", flow)
@@ -270,6 +276,9 @@ func (inv *inventory) system(config systemConfig) error {
 		inv.contextGroup(flow, selected, []assignment{
 			{"codex", "journey", "Follow this end-to-end journey: " + flow + ". Compare semantics, scope, naming, defaults, web/CLI decisions and API ownership. Explain where independent implementations can diverge and what moving a decision would cost."},
 			{"claude", "resilience", "Trace this journey through partial failures, retries, recovery and growth: " + flow + ". Challenge the need for each component and the cost of swapping it. Distinguish common fate from standalone outages."}})
+		if question, ok := config.ProductQuestions[flow]; ok {
+			inv.contextGroup("Product behavior · "+flow, selected, []assignment{{"codex", behaviorRole, "Product behavior for " + flow + ". " + question}})
+		}
 		if d, ok := config.Decisions[flow]; ok {
 			if err := inv.decisionReview(flow, selected, d, config.Experiments); err != nil {
 				return err

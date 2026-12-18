@@ -394,6 +394,29 @@ Inspect the plan before removing `-plan`. The selector must name a configured fl
 
 Omit the field to run the full system with the same profile, evidence and cache. The full run can reuse identical reviews. Changes to upstream dependencies still invalidate affected reviews. Selection limits dispatch, not authorization. Use a trusted policy to restrict inputs.
 
+## Product behavior
+
+A shortcut can make a workflow easier while changing what a user actually gets. Add a question under `productQuestions` for any declared journey that needs this review.
+
+```json
+{
+  "flows": {"copy": ["guide.txt", "lookup.txt"]},
+  "productQuestions": {"copy": "Should a copied setting require a successful rollout? What happens if the newest edit was canceled?"}
+}
+```
+
+Each configured journey adds one Codex review to the ordinary plan. Claude challenges each distinct finding within the remaining budget. As with other scoped reviews, a selected experimental run replaces ordinary dispatch. A question must match a declared flow. Keep it under 1,500 bytes and treat it as a hypothesis. Include both the documented promise and its implementation in the selected files.
+
+The reviewer can conclude that the shortcut is justified and return no issues. For conflicts the report records the user expectation, a specific counterexample, the cost of the tempting alternative and a decision with an acceptance check. The JSON stores those fields in `findings[].behavior`. The viewer offers a **Product behavior** tab when these findings exist. A supported observation still needs product judgment.
+
+To inspect the variable reference journey in the Loco profile without sending any code to providers, run
+
+```sh
+mkdir -p reports
+jq '.reviewFlow="variable references"' profiles/loco/system.json >reports/variables.json
+./evals -plan -config reports/variables.json -profile profiles/loco/review.md ../core ../fleet
+```
+
 ## Experimental reviews with stretch goals
 
 Does asking for a radical improvement uncover a real problem the ordinary question missed? Pick one named journey. The experiment replaces ordinary dispatch for that run. It uses the same source and provider within each pair and changes only the ambition of the question.

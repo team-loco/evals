@@ -338,6 +338,9 @@ func (u *unit) validate(text string) ([]finding, error) {
 		return nil, errors.New("too many brainstorm proposals")
 	}
 	for _, f := range result.Findings {
+		if err := u.validateBehavior(f.Behavior); err != nil {
+			return nil, err
+		}
 		if (f.Proposal.Topic != "") != brainstorm {
 			return nil, errors.New("proposal required only for brainstorm reviews")
 		}
