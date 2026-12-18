@@ -20,7 +20,23 @@ type decision struct {
 	Experiments []string `json:"experiments"`
 }
 
+// An omitted selector means full scope. An invalid one must never expand dispatch.
+type flowSelector string
+
+func (f *flowSelector) UnmarshalJSON(data []byte) error {
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
+		return err
+	}
+	if strings.TrimSpace(name) == "" {
+		return fmt.Errorf("reviewFlow needs a nonempty journey name")
+	}
+	*f = flowSelector(name)
+	return nil
+}
+
 type systemConfig struct {
+	ReviewFlow  flowSelector        `json:"reviewFlow,omitempty"`
 	Decisions   map[string]decision `json:"decisions"`
 	DependsOn   map[string][]string `json:"dependsOn"`
 	LockTrials  []lockTrial         `json:"lockTrials"`
@@ -206,6 +222,13 @@ func (inv *inventory) system(config systemConfig) error {
 	if err := declaredEdges(config.DependsOn, modules, edges, &topology); err != nil {
 		return err
 	}
+	var focused []*unit
+	focus := string(config.ReviewFlow)
+	if focus != "" {
+		if _, ok := config.Flows[focus]; !ok {
+			return fmt.Errorf("unknown reviewFlow %q", focus)
+		}
+	}
 	for flow := range config.Decisions {
 		if _, ok := config.Flows[flow]; !ok {
 			return fmt.Errorf("decision requires a matching flow %q", flow)
@@ -236,12 +259,19 @@ func (inv *inventory) system(config systemConfig) error {
 			return fmt.Errorf("flow %s needs distinct endpoints", flow)
 		}
 		topology = append(topology, "declared journey "+flow+" via "+strings.Join(config.Flows[flow], " -> "))
+		start := len(inv.units)
 		inv.contextGroup(flow, selected, []assignment{
 			{"codex", "journey", "Follow this end-to-end journey: " + flow + ". Compare semantics, scope, naming, defaults, web/CLI decisions and API ownership. Explain where independent implementations can diverge and what moving a decision would cost."},
 			{"claude", "resilience", "Trace this journey through partial failures, retries, recovery and growth: " + flow + ". Challenge the need for each component and the cost of swapping it. Distinguish common fate from standalone outages."}})
 		if d, ok := config.Decisions[flow]; ok {
 			if err := inv.decisionReview(flow, selected, d, config.Experiments); err != nil {
 				return err
+			}
+		}
+		if flow == focus {
+			focused = slices.Clone(inv.units[start:])
+			if len(focused) == 0 {
+				return fmt.Errorf("flow %q cannot fit joint review context", flow)
 			}
 		}
 	}
@@ -258,7 +288,14 @@ func (inv *inventory) system(config systemConfig) error {
 	if err := inv.impact(modules, edges, fileOwners); err != nil {
 		return err
 	}
-	return inv.experiments(config.Experiments)
+	if err := inv.experiments(config.Experiments); err != nil {
+		return err
+	}
+	if focus != "" {
+		inv.gaps = append(inv.gaps, fmt.Sprintf("Review limited to flow %q. %d other groups outside dispatch scope.", focus, len(inv.units)-len(focused)))
+		inv.units = focused
+	}
+	return nil
 }
 
 func (inv *inventory) contextGroup(name string, files map[string][]string, roles []assignment) {
