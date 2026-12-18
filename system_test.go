@@ -215,8 +215,7 @@ func TestInvalidScopeCannotDispatchEverything(t *testing.T) {
 
 func TestStretchGoals(t *testing.T) {
 	var c systemConfig
-	err := json.Unmarshal([]byte(`{"stretchGoals":true,"flows":{"publish":["api.txt","worker.txt"],"other":["private.txt","api.txt"]}}`), &c, json.RejectUnknownMembers(true))
-	if err != nil {
+	if err := json.Unmarshal([]byte(`{"stretchGoals":true,"flows":{"publish":["api.txt","worker.txt"],"other":["private.txt","api.txt"]}}`), &c, json.RejectUnknownMembers(true)); err != nil {
 		t.Fatal(err)
 	}
 	build := func() inventory {
@@ -227,33 +226,51 @@ func TestStretchGoals(t *testing.T) {
 		t.Fatal("unbounded stretch run accepted")
 	}
 	c.ReviewFlow = "publish"
-	inv = build()
-	if err := inv.system(c); err != nil {
-		t.Fatal(err)
-	}
-	tasks, err := (options{refresh: true}).tasks(inv, "")
-	if err != nil || len(tasks) != 4 {
-		t.Fatal(err, len(tasks))
-	}
-	for provider, target := range map[string]string{"codex": "50%", "claude": "100x"} {
-		var control, stretch task
+	plan := func() map[string]task {
+		t.Helper()
+		inv := build()
+		if err := inv.system(c); err != nil {
+			t.Fatal(err)
+		}
+		tasks, err := (options{refresh: true}).tasks(inv, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		byRole := map[string]task{}
 		for _, a := range tasks {
-			if a.provider != provider {
-				continue
-			}
-			if strings.Contains(a.prompt, target) {
-				stretch = a
-			} else {
-				control = a
-			}
-		}
-		if control.key == "" || stretch.key == "" || control.key == stretch.key || control.role == stretch.role {
-			t.Fatal("missing independent comparison", provider)
-		}
-		for _, a := range []task{control, stretch} {
 			if strings.Contains(a.prompt, "unrelated") || !strings.Contains(a.prompt, "enqueue()") || !strings.Contains(a.prompt, "ack()") {
 				t.Fatal("wrong journey", a.role)
 			}
+			if _, ok := byRole[a.role]; ok {
+				t.Fatal("duplicate role", a.role)
+			}
+			byRole[a.role] = a
 		}
+		return byRole
+	}
+	tasks := plan()
+	if len(tasks) != 4 {
+		t.Fatal("unexpected experiment size", len(tasks))
+	}
+	for topic, target := range map[string]string{"size": "50%", "latency": "100x"} {
+		control, stretch := tasks["control-"+topic], tasks["stretch-"+topic]
+		if control.provider == "" || control.provider != stretch.provider || control.key == stretch.key {
+			t.Fatal("missing independent comparison", topic)
+		}
+		base, left, _ := strings.Cut(control.prompt, "\nSources:\n")
+		goal, right, _ := strings.Cut(stretch.prompt, "\nSources:\n")
+		if left == "" || left != right || strings.Contains(base, "50%") || strings.Contains(base, "100x") || !strings.Contains(goal, target) {
+			t.Fatal("confounded comparison", topic)
+		}
+		for _, prompt := range []string{base, goal} {
+			if !strings.Contains(prompt, "Preserve every feature") {
+				t.Fatal("feature parity requirement missing", topic)
+			}
+		}
+	}
+	c.StretchGoals = false
+	ordinary := plan()
+	if len(ordinary) != 2 || ordinary["journey"].provider == "" || ordinary["resilience"].provider == "" {
+		t.Fatal("experiment leaked into ordinary run")
 	}
 }
