@@ -25,6 +25,7 @@ jobs:
       - run: go build .
       - run: ./evals -self -plan
       - run: node viewer.test.mjs
+      - run: node --test browser.test.mjs
       - name: Evaluate trusted main with live providers
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.EVALS_LIVE_SELF == 'true'
         env:
