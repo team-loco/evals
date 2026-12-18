@@ -353,3 +353,26 @@ jq '.reviewFlow = "worker delivery"' profiles/loco/system.json >reports/worker.j
 Inspect the plan before removing `-plan`. The selector must name a configured flow. Blank, null and unknown names fail. Full discovery and policy checks still apply. Only that journey, its optional decision and their challenges go to providers. An intentionally scoped report stays partial and identifies how many groups are outside scope. Local experiment summaries can include results for other groups. The research inputs and profile still apply to every dispatched prompt.
 
 Omit the field to run the full system with the same profile, evidence and cache. The full run can reuse identical reviews. Changes to upstream dependencies still invalidate affected reviews. Selection limits dispatch, not authorization. Use a trusted policy to restrict inputs.
+
+## Measure startup from two trusted static builds
+
+Use a local installation of Chrome and two dedicated, self-contained build directories. Choose a selector that becomes visible when the same user action is possible in both builds. Use synthetic data. Neither directory should contain private files. This optional runner executes JavaScript in Chrome. Request interception is not an OS sandbox. Only run trusted builds.
+
+```sh
+mkdir -p reports
+node browser.mjs ../before/dist ../after/dist 'main[data-ready]' 200000 1200 >reports/browser.json
+./evals -config reports/browser.json -plan ../web
+```
+
+The last arguments set the maximum median external script body bytes and time to readiness in milliseconds. The runner opens index.html in a new browser context for each sample. Three pairs alternate which build goes first. The output includes the selector and SHA-256 fingerprints of the loaded assets for each sample. Use a selector without credentials or private identifiers. The clock starts at navigation and stops when the selector is observed. Count script requests through 500 ms after that observation. An asset served twice counts twice. Inline JavaScript, compressed transfer size, authenticated routes, real network latency and long-term memory usage are outside this experiment. External requests, missing assets, page errors, unexpected popups or an absent ready selector invalidate the run.
+
+To supply the results to both reviewers of the Loco dashboard, combine them with the profile. The comparison is valid only if the two builds actually implement the two strategies under evaluation.
+
+```sh
+jq --slurpfile sample reports/browser.json '
+  .experiments = $sample[0].experiments |
+  .decisions["dashboard startup"].experiments = [.experiments[].name] |
+  .reviewFlow = "dashboard startup"
+' profiles/loco/system.json >reports/startup.json
+./evals -config reports/startup.json -profile profiles/loco/review.md -plan ../core ../fleet
+```

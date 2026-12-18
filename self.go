@@ -8,7 +8,7 @@ import (
 
 // The self-review follows the exact build being executed, independent of cwd.
 //
-//go:embed *.go viewer.html viewer.test.mjs self.md .github/workflows/self-check.yml go.mod package.json
+//go:embed *.go viewer.html viewer.test.mjs browser.mjs browser.test.mjs self.md .github/workflows/self-check.yml go.mod package.json
 var evaluator embed.FS
 
 const calibrationRole = "release-contract"
@@ -37,7 +37,7 @@ func selfReview() (inventory, string, error) {
 			return inv, "", err
 		}
 		lines := strings.Split(string(data), "\n")
-		if !strings.HasPrefix(name, "viewer.") {
+		if !strings.HasPrefix(name, "viewer.") && !strings.HasPrefix(name, "browser.") {
 			if strings.HasSuffix(name, "_test.go") {
 				tests[name] = lines
 			} else {
@@ -45,7 +45,7 @@ func selfReview() (inventory, string, error) {
 			}
 		}
 		switch name {
-		case "viewer.html", "viewer.test.mjs", "main.go", "report.go", "export.go", "usage.go", "review.go", "challenge.go", "package.json":
+		case "browser.mjs", "browser.test.mjs", "viewer.html", "viewer.test.mjs", "main.go", "report.go", "export.go", "usage.go", "review.go", "challenge.go", "package.json":
 			viewer[name] = lines
 		}
 		fingerprint.WriteString(name + " " + digest(data) + "\n")
