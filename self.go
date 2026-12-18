@@ -23,7 +23,7 @@ func selfReview() (inventory, string, error) {
 	if err != nil {
 		return inv, "", err
 	}
-	core, tests, viewer := map[string][]string{}, map[string][]string{}, map[string][]string{}
+	execution, system, viewer := map[string][]string{}, map[string][]string{}, map[string][]string{}
 	names := []string{".github/workflows/self-check.yml", "worker/run.sh", "worker/install-macos.sh", "worker/test.sh"}
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -37,12 +37,17 @@ func selfReview() (inventory, string, error) {
 			return inv, "", err
 		}
 		lines := strings.Split(string(data), "\n")
-		if !strings.HasPrefix(name, "viewer.") && !strings.HasPrefix(name, "browser.") {
-			if strings.HasSuffix(name, "_test.go") {
-				tests[name] = lines
-			} else {
-				core[name] = lines
-			}
+		// Keep each test beside its implementation. Both domains need the
+		// common path from source selection through dispatch and reporting.
+		switch strings.TrimSuffix(strings.TrimSuffix(name, ".go"), "_test") {
+		case "viewer.html", "viewer.test.mjs", "browser.mjs", "browser.test.mjs":
+			// Covered by the viewer review below.
+		case "system", "ideas", "locks", "runtime", "simulation", "impact", "incremental", "windows", "experiment":
+			system[name] = lines
+		case "main", "review", "discovery", "export", "report", "challenge", "self", "self.md":
+			execution[name], system[name] = lines, lines
+		default:
+			execution[name] = lines
 		}
 		switch name {
 		case "browser.mjs", "browser.test.mjs", "viewer.html", "viewer.test.mjs", "main.go", "report.go", "export.go", "usage.go", "review.go", "challenge.go", "package.json":
@@ -51,11 +56,13 @@ func selfReview() (inventory, string, error) {
 		fingerprint.WriteString(name + " " + digest(data) + "\n")
 	}
 	inv.snapshots = []string{"embedded evaluator " + digest([]byte(fingerprint.String()))}
-	inv.contextGroup("evaluator", core, []assignment{
-		{"codex", "self-evidence", "Trace evidence validation, omissions and coverage accounting from input to report."},
-		{"claude", "self-budget", "Check dispatch, reuse, failure recovery, usage counters and cost attribution."},
-	})
-	inv.paired("evaluator", core, tests, []assignment{{"codex", "self-tests", "Review this subset of evaluator tests against implementation. Check false positives, misleading mocks, missing invariants and disconnected CI checks. Other test packets may exist."}})
+	for _, packet := range []map[string][]string{execution, system} {
+		inv.contextGroup("evaluator", packet, []assignment{
+			{"codex", "self-evidence", "Trace evidence validation, omissions and coverage accounting from input to report in this subset of the evaluator."},
+			{"claude", "self-budget", "Check dispatch, reuse, failure recovery, usage counters and cost attribution in this subset of the evaluator."},
+			{"codex", "self-tests", "Review this subset of evaluator tests against implementation. Check false positives, misleading mocks, missing invariants and disconnected CI checks. Other test packets may exist."},
+		})
+	}
 	inv.contextGroup("evaluator", viewer, []assignment{{"claude", "self-viewer", "Trace JSON fields through the viewer, including empty and partial reports. Check privacy and assumptions about missing data."}})
 	inv.calibration()
 	return inv, string(goal), nil

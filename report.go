@@ -10,6 +10,7 @@ import (
 )
 
 type finding struct {
+	Proposal         stretchQuestion `json:"proposal,omitzero"`
 	provider, author string
 	group            *unit
 	check            *finding
@@ -18,6 +19,13 @@ type finding struct {
 	Line             int    `json:"line"`
 	Quote            string `json:"quote"`
 	Issue            string `json:"issue"`
+}
+
+func (f finding) description() string {
+	if f.Proposal.Topic == "" {
+		return f.Issue
+	}
+	return f.Issue + " Proposed experiment · " + f.Proposal.Question + " " + f.Proposal.Target
 }
 
 type review struct {
@@ -67,7 +75,7 @@ func (r report) print(out io.Writer, rates map[string]rate) error {
 	}
 	sort.SliceStable(r.Findings, func(i, j int) bool { return r.Findings[i].Severity < r.Findings[j].Severity })
 	for _, f := range r.Findings {
-		fmt.Fprintf(&b, "\n## %s · %s:%d · %s\n\n%s\n", f.Severity, plain(f.File), f.Line, f.provider, plain(f.Issue))
+		fmt.Fprintf(&b, "\n## %s · %s:%d · %s\n\n%s\n", f.Severity, plain(f.File), f.Line, f.provider, plain(f.description()))
 		if v := f.check; v != nil {
 			fmt.Fprintf(&b, "\nChallenge · %s · %s:%d · %s\n", v.provider, plain(v.File), v.Line, plain(v.Issue))
 		}

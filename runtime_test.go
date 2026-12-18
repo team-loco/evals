@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,25 @@ func TestSelfControls(t *testing.T) {
 	}
 	if len(inv.gaps) != 0 {
 		t.Fatal(inv.gaps)
+	}
+	// A split must not silently lose source or strand a test without its implementation.
+	names, err := fs.Glob(evaluator, "*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		peer := strings.TrimSuffix(name, "_test.go") + ".go"
+		_, peerErr := fs.Stat(evaluator, peer)
+		found := false
+		for _, u := range inv.units {
+			if u.name == "evaluator" && u.sources[name] != nil && (peerErr != nil || u.sources[peer] != nil) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("self-review missing source or test pair for %s", name)
+		}
 	}
 	var control *unit
 	for _, u := range inv.units {

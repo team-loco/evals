@@ -33,6 +33,8 @@ func (o options) challenge(ctx context.Context, r *report, refs string) error {
 		if f.author == "codex" {
 			other = "claude"
 		}
+		// Judge the observed constraint without anchoring on an aspirational goal.
+		f.Proposal = stretchQuestion{}
 		claim, err := json.Marshal(f)
 		if err != nil {
 			return err

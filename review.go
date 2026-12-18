@@ -75,7 +75,9 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 		}
 		for _, a := range reviewers(u) {
 			format := rules
-			if a.role == "challenge" {
+			if a.role == "brainstorm" {
+				format = brainstormRules
+			} else if a.role == "challenge" {
 				format = challengeFormat
 			}
 			prompt := a.focus + "\n" + o.goal + format + references + "\nSources:\n" + string(input)
