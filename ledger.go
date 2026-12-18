@@ -121,12 +121,23 @@ func (l *ledger) register(tasks []task) error {
 
 // Transactions never span provider calls. The worker is killed after five
 // minutes, before its six-minute reservation expires.
-func (l *ledger) lease(t task) (string, error) {
+func (l *ledger) lease(t *task) (string, error) {
 	tx, err := l.db.Begin()
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
+	// Another run may have finished while this task waited in the queue.
+	// Check under the same write lock as the reservation.
+	if err = t.readEvidence(tx.QueryRow); err != nil {
+		return "", err
+	}
+	if t.cached != nil {
+		if _, err = tx.Exec("UPDATE work SET state='reused' WHERE run=? AND task=? AND subject=?", l.run, t.key, t.unit.name); err != nil {
+			return "", err
+		}
+		return "", tx.Commit()
+	}
 	if _, err = tx.Exec("UPDATE attempts SET state='expired' WHERE task=? AND state='leased' AND expires<=unixepoch()", t.key); err != nil {
 		return "", err
 	}
@@ -185,24 +196,31 @@ func (l *ledger) submit(t task, token string, a attempt, findings []finding) err
 	return tx.Commit()
 }
 
-func (l *ledger) lookup(key string, ttl time.Duration) ([]byte, error) {
-	if l == nil || ttl == 0 {
-		return nil, nil
+func (t *task) readEvidence(query func(string, ...any) *sql.Row) error {
+	if t.ttl == 0 {
+		return nil
 	}
 	var data []byte
 	var checksum string
 	now := time.Now()
-	err := l.db.QueryRow("SELECT data,checksum FROM evidence WHERE task=? AND created>? AND created<=?", key, now.Add(-ttl).UnixNano(), now.UnixNano()).Scan(&data, &checksum)
+	err := query("SELECT data,checksum FROM evidence WHERE task=? AND created>? AND created<=?", t.key, now.Add(-t.ttl).UnixNano(), now.UnixNano()).Scan(&data, &checksum)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if checksum != digest(data) {
-		return nil, errors.New("cached evidence checksum mismatch")
+		return errors.New("cached evidence checksum mismatch")
 	}
-	return data, nil
+	t.cached, err = validate(string(data), t.unit.sources)
+	if err == nil && t.role == "challenge" {
+		err = verdict(t.cached)
+	}
+	if err != nil {
+		return fmt.Errorf("invalid review cache, rerun with -refresh: %w", err)
+	}
+	return nil
 }
 
 func (l *ledger) finish(data []byte, partial bool) error {

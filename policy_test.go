@@ -44,8 +44,17 @@ func TestControlScopeAndRetest(t *testing.T) {
 		return inv.controls[0].Scope
 	}
 	a := attestation{Control: "approval", Scope: check("missing"), Expires: 200, Reference: "restricted-ref", Verdict: "fail"}
-	a.Signature = ed25519.Sign(key, a.message())
+	a.Signature = ed25519.Sign(key, []byte("evals-assessment-v1\napproval\n"+a.Scope+"\nrestricted-ref\nfail\n200\n"))
 	check("retest required", a)
+	changed := a
+	changed.Scope = strings.Repeat("0", 64)
+	check("reject", changed)
+	changed = a
+	changed.Reference = "other"
+	check("reject", changed)
+	changed = a
+	changed.Expires++
+	check("reject", changed)
 	a.Verdict = "pass"
 	check("reject", a)
 	a.Signature = ed25519.Sign(key, a.message())
@@ -74,15 +83,39 @@ func TestPolicyStopsProvider(t *testing.T) {
 	}
 	adapter := filepath.Join(d, "adapter")
 	marker := filepath.Join(d, "called")
-	if err := os.WriteFile(adapter, []byte("#!/bin/sh\ntouch \"$MARKER\"\n"), 0700); err != nil {
+	if err := os.WriteFile(adapter, []byte("#!/bin/sh\necho called >> \"$MARKER\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "-cache", d, "-policy", conf, "-acpx", adapter, "testdata/broken.txt")
-	cmd.Env = append(os.Environ(), "MARKER="+marker)
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "policy forbids") {
-		t.Fatalf("wrong refusal: %s %v", out, err)
+	run := func(want string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(bin, append([]string{"-cache", d, "-policy", conf, "-acpx", adapter, "-batch", "-out", filepath.Join(d, "run.json")}, args...)...)
+		cmd.Env = append(os.Environ(), "MARKER="+marker)
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), want) {
+			t.Fatalf("%v: %s %v", args, out, err)
+		}
 	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("provider called")
+	run("policy forbids", "testdata/broken.txt")
+	run("policy forbids", "./testdata/broken.txt")
+	if err := os.WriteFile(conf, []byte(`{"maxCalls":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("Partial review", "testdata/broken.txt")
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "called\n" {
+		t.Fatalf("expected one dispatch, got %q %v", got, err)
+	}
+}
+func TestPinnedInventory(t *testing.T) {
+	p := policy{Pins: map[string]string{"repo": "abc"}}
+	for _, inv := range []inventory{
+		{snapshots: []string{"repo def"}},
+		{snapshots: []string{"repo abc", "other def"}},
+		{snapshots: []string{"repo abc"}, units: []*unit{{name: "selected"}}},
+	} {
+		if p.enforce(&inv, nil, time.Now()) == nil {
+			t.Fatal("accepted unpinned input")
+		}
+	}
+	if err := p.enforce(&inventory{snapshots: []string{"repo abc"}}, nil, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 }

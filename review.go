@@ -45,6 +45,7 @@ type task struct {
 	unit   *unit
 	key    string
 	prompt string
+	ttl    time.Duration
 	cached []finding
 	target *finding
 }
@@ -83,19 +84,10 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 				key = digest([]byte(key + u.upstream))
 			}
 			t := task{assignment: a, unit: u, prompt: prompt, key: key}
-			if !o.refresh {
-				cached, err := o.store.lookup(key, o.ttl)
-				if err != nil {
+			if !o.refresh && o.store != nil {
+				t.ttl = o.ttl
+				if err := t.readEvidence(o.store.db.QueryRow); err != nil {
 					return nil, err
-				}
-				if cached != nil {
-					t.cached, err = validate(string(cached), u.sources)
-					if err == nil && a.role == "challenge" {
-						err = verdict(t.cached)
-					}
-					if err != nil {
-						return nil, fmt.Errorf("invalid review cache, rerun with -refresh: %w", err)
-					}
 				}
 			}
 			tasks = append(tasks, t)
@@ -147,10 +139,15 @@ func (o options) execute(ctx context.Context, t task) report {
 	}
 	for n := 1; findings == nil; n++ {
 		a := attempt{Provider: t.provider, Role: t.role + " (" + plain(t.unit.name) + ")", Number: n}
-		token, err := o.store.lease(t)
+		token, err := o.store.lease(&t)
 		if err != nil {
 			r.Gaps = append(r.Gaps, "cannot lease "+plain(t.unit.name)+": "+plain(err.Error()))
 			return r
+		}
+		if t.cached != nil {
+			findings = t.cached
+			r.reused++
+			break
 		}
 		result, err := a.execute(ctx, o.bin, t.prompt, t.unit.sources)
 		if err == nil && t.target != nil {

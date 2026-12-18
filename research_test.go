@@ -61,7 +61,10 @@ func TestResearchRefreshInvalidatesOnlyWhenEvidenceChanges(t *testing.T) {
 			if !strings.Contains(task.prompt, "new feature") || !strings.Contains(task.prompt, tag) || (task.cached != nil) != wantCached {
 				t.Fatalf("stale context or result in %s", task.role)
 			}
-			token, err := o.store.lease(task)
+			if wantCached {
+				continue
+			}
+			token, err := o.store.lease(&task)
 			if err != nil {
 				t.Fatal(err)
 			}

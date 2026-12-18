@@ -64,14 +64,21 @@ func discover(ctx context.Context, args []string) (inventory, error) {
 		if !filepath.IsLocal(arg) || !info.Mode().IsRegular() || info.Size() > maxBytes {
 			return inv, fmt.Errorf("expected a small local regular file: %s", arg)
 		}
-		data, err := os.ReadFile(arg)
+		resolved, err := filepath.EvalSymlinks(arg)
+		if err != nil {
+			return inv, err
+		}
+		if resolved != filepath.Clean(arg) {
+			return inv, errors.New("explicit paths cannot traverse symlinks")
+		}
+		data, err := os.ReadFile(resolved)
 		if err != nil {
 			return inv, err
 		}
 		if !isText(data) || selected.size+len(data) > maxBytes {
 			return inv, errors.New("explicit inputs must be UTF-8 text and at most 128 KiB in total")
 		}
-		selected.add(arg, data)
+		selected.add(filepath.ToSlash(resolved), data)
 	}
 	if len(selected.sources) > 0 {
 		inv.units = append(inv.units, selected)

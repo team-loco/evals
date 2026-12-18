@@ -90,12 +90,14 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inp
 	o.retry = true
 	o.limit = 3
 	o.store.run = ""
-	r := report{Attempts: []attempt{{Provider: "claude"}}, Findings: []finding{f, f}}
+	other := f
+	other.Issue = "A different claim"
+	r := report{Attempts: []attempt{{Provider: "claude"}}, Findings: []finding{f, f, other}}
 	if err := o.challenge(t.Context(), &r, ""); err != nil {
 		t.Fatal(err)
 	}
 	log, err := os.ReadFile(calls)
-	if err != nil || strings.Count(string(log), " claude exec") != 1 || strings.Count(string(log), " codex exec") != 2 || len(r.Attempts) != 3 || r.Findings[0].check == nil || r.Findings[1].check != nil || len(r.Gaps) == 0 {
+	if err != nil || strings.Count(string(log), " claude exec") != 1 || strings.Count(string(log), " codex exec") != 2 || len(r.Attempts) != 3 || r.Findings[0].check == nil || r.Findings[1].check == nil || r.Findings[2].check != nil || len(r.Gaps) == 0 {
 		t.Fatalf("shared cap or cross-provider retry broken: %v %s %+v", err, log, r)
 	}
 	o.limit = 2

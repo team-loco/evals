@@ -236,7 +236,7 @@ A policy enables system review. An example policy follows. Replace the key place
 }
 ```
 
-A deny pattern matches a path using Go path.Match, or a literal directory prefix. A match aborts dispatch. The cap can only lower the CLI budget. Outbound public research requires explicit permission under a policy. Optional `pins` maps every repository label to its expected full commit hash. A pinned run rejects additional roots or loose inputs. Use the plan to verify the source list. Protect the policy and assessment files themselves, as well as all profiles, experiment inputs and private data.
+Explicit file inputs use cleaned relative paths and may not traverse symlinks. A deny pattern matches a path using Go path.Match, or a literal directory prefix. A match aborts dispatch. The cap can only lower the CLI budget. Outbound public research requires explicit permission under a policy. Optional `pins` maps every repository label to its expected full commit hash. A pinned run rejects additional roots or loose inputs. Use the plan to verify the source list. Protect the policy and assessment files themselves, as well as all profiles, experiment inputs and private data.
 
 The control scope printed by the plan covers the identifier, approved authority, requirement, selectors, matching paths and content. Two defensive reviewers examine the requirement. Models cannot issue approvals. Import a JSON array of records with `control`, `scope`, `reference`, `verdict` (pass or fail), `expires` (Unix seconds) and `signature` (base64). Sign the exact UTF-8 fields in this order, separated and terminated by LF.
 
@@ -274,6 +274,41 @@ The following synthetic example is a schema illustration. Put the `lockTrials` a
 ```
 
 The viewer's Coverage tab lists the measured p95s, sample sizes and unrelated latency budget. Supplied data is not independent proof. A small sample or zero violations cannot establish redundancy or safe capacity. Capture at least 1,000 observations for warm tail comparisons, independent repetitions, a separate idle baseline, busy and quiet tenants, and bounded contention around the actual connection limit.
+
+## Compare an architecture decision
+
+Tie a decision to a named flow. Both reviewers see the same endpoints, requirement and named trials. One checks what the current design protects. The other checks the alternative and what removing the dependency would cost. Each reported issue still goes to the other provider for challenge.
+
+This synthetic example measures speed. Those timings alone cannot establish durability.
+
+```json
+{
+  "flows": {"publish": ["reports/api.txt", "reports/worker.txt"]},
+  "decisions": {
+    "publish": {
+      "incumbent": "managed queue",
+      "alternative": "direct dispatch",
+      "requirement": "Accepted work survives a worker restart",
+      "experiments": ["receipt"]
+    }
+  },
+  "experiments": [{
+    "name": "receipt", "metric": "receipt latency in ms", "max": 5,
+    "protocol": "Synthetic samples for the same payload on one host",
+    "baseline": [10, 11, 12], "candidate": [1, 2, 3]
+  }]
+}
+```
+
+```sh
+mkdir -p reports
+echo 'enqueue()' >reports/api.txt
+echo 'ack()' >reports/worker.txt
+# Save the example above as reports/decision.json
+./evals -config reports/decision.json -plan reports/api.txt reports/worker.txt
+```
+
+Use the incumbent as the baseline. The maximum applies to the candidate median. Omit the experiment list for a static comparison with an explicit evidence gap. Ambiguous or missing trial names stop planning. The system configuration accepts up to 8 MiB for raw measurements. Each joint review still has a 128 KiB source budget. Keep sensitive samples private. Decision trials go to both providers.
 
 ## Change impact
 

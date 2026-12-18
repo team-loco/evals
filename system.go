@@ -13,7 +13,15 @@ import (
 	"strings"
 )
 
+type decision struct {
+	Incumbent   string   `json:"incumbent"`
+	Alternative string   `json:"alternative"`
+	Requirement string   `json:"requirement"`
+	Experiments []string `json:"experiments"`
+}
+
 type systemConfig struct {
+	Decisions   map[string]decision `json:"decisions"`
 	DependsOn   map[string][]string `json:"dependsOn"`
 	LockTrials  []lockTrial         `json:"lockTrials"`
 	Requires    dependencies        `json:"requires"`
@@ -32,8 +40,9 @@ func readSystem(file string) (systemConfig, error) {
 	if err != nil {
 		return config, err
 	}
-	if len(data) > maxBytes || strings.TrimSpace(string(data)) == "null" {
-		return config, fmt.Errorf("expected a system object up to 128 KiB")
+	// Raw measurement series are summarized before dispatch. Each model context remains bounded.
+	if len(data) > 8<<20 || strings.TrimSpace(string(data)) == "null" {
+		return config, fmt.Errorf("expected a system object up to 8 MiB")
 	}
 	return config, json.Unmarshal(data, &config, json.RejectUnknownMembers(true))
 }
@@ -197,6 +206,11 @@ func (inv *inventory) system(config systemConfig) error {
 	if err := declaredEdges(config.DependsOn, modules, edges, &topology); err != nil {
 		return err
 	}
+	for flow := range config.Decisions {
+		if _, ok := config.Flows[flow]; !ok {
+			return fmt.Errorf("decision requires a matching flow %q", flow)
+		}
+	}
 	for _, flow := range slices.Sorted(maps.Keys(config.Flows)) {
 		selected := map[string][]string{}
 		if len(config.Flows[flow]) < 2 || strings.TrimSpace(flow) == "" {
@@ -225,6 +239,11 @@ func (inv *inventory) system(config systemConfig) error {
 		inv.contextGroup(flow, selected, []assignment{
 			{"codex", "journey", "Follow this end-to-end journey: " + flow + ". Compare semantics, scope, naming, defaults, web/CLI decisions and API ownership. Explain where independent implementations can diverge and what moving a decision would cost."},
 			{"claude", "resilience", "Trace this journey through partial failures, retries, recovery and growth: " + flow + ". Challenge the need for each component and the cost of swapping it. Distinguish common fate from standalone outages."}})
+		if d, ok := config.Decisions[flow]; ok {
+			if err := inv.decisionReview(flow, selected, d, config.Experiments); err != nil {
+				return err
+			}
+		}
 	}
 	if err := inv.locks(files, config.LockTrials); err != nil {
 		return err
@@ -321,4 +340,42 @@ func (inv *inventory) paired(subject string, core, additional map[string][]strin
 		size += n
 	}
 	inv.contextGroup(subject, packet, roles)
+}
+
+func (inv *inventory) decisionReview(flow string, files map[string][]string, d decision, trials []experiment) error {
+	current, other := strings.TrimSpace(d.Incumbent), strings.TrimSpace(d.Alternative)
+	if current == "" || other == "" || strings.EqualFold(current, other) || strings.TrimSpace(d.Requirement) == "" {
+		return fmt.Errorf("decision %q needs two distinct options and a requirement", flow)
+	}
+	subject := "decision " + flow
+	evidence := maps.Clone(files)
+	evidence["@decision"] = []string{"Incumbent: " + current, "Alternative: " + other, "Required outcome: " + d.Requirement}
+	inv.runtime = append(inv.runtime, subject+" · "+strings.Join(evidence["@decision"], " · "))
+	if len(d.Experiments) == 0 {
+		inv.gaps = append(inv.gaps, subject+" has no comparative measurements. Static review only.")
+	}
+	for _, name := range d.Experiments {
+		key := "@trial/" + name
+		for _, trial := range trials {
+			if trial.Name != name {
+				continue
+			}
+			if evidence[key] != nil {
+				return fmt.Errorf("%s ambiguous trial %q", subject, name)
+			}
+			data, err := json.Marshal(trial)
+			if err != nil {
+				return err
+			}
+			evidence[key] = []string{"Baseline is incumbent, candidate is alternative. Max applies to candidate median.", string(data)}
+		}
+		if evidence[key] == nil {
+			return fmt.Errorf("%s missing trial %q", subject, name)
+		}
+	}
+	inv.contextGroup(subject, evidence, []assignment{
+		{"codex", "incumbent", "Make the strongest case for keeping the current design. Which required guarantees would be lost if it were removed? Trace ownership, state, failure recovery and operational costs through both endpoints. Report only evidenced problems. Treat @decision as assumptions, never proof of behavior."},
+		{"claude", "alternative", "Question whether the incumbent is necessary. Compare the alternative and doing without either under the same requirement. Identify coupling, extra failure points and switching costs from both endpoints. Account for contrary evidence and trial limitations. Never assume feature parity or infer performance from source. Report only grounded issues."},
+	})
+	return nil
 }
