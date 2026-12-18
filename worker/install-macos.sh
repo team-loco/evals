@@ -8,11 +8,40 @@ domain=gui/$(id -u)
 root="$HOME/Library/Application Support/team-loco/evals/worker"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 mkdir -p "$root" "$HOME/Library/LaunchAgents"
+# Only replace a direct child created by this installer. Never sweep siblings.
+mkdir "$root/install.lock"
+release=
+old=
+stopped=false
+cleanup() {
+  if [[ -n $release ]]; then
+    if [[ $(readlink "$root/current" || true) == "$release" ]]; then
+      if [[ -n $old ]]; then
+        ln -sfn "$old" "$root/current"
+        install -m 600 "$old/job.plist" "$plist"
+      else
+        rm -f "$root/current" "$plist"
+      fi
+    fi
+    rm -rf "$release"
+  fi
+  rmdir "$root/install.lock"
+  if $stopped; then launchctl bootstrap "$domain" "$plist"; fi
+}
+trap cleanup EXIT
+if [[ -L $root/current ]]; then
+  old=$(readlink "$root/current")
+  [[ ${old%/*} == "$root" && ${old##*/} =~ ^build-[[:alnum:]]{8}$ ]]
+  [[ ! -L $old && -f $old/job.plist && -f $old/worker/run.sh ]]
+elif [[ -e $root/current || -e $plist ]]; then
+  echo "Unrecognized worker installation. Leaving it untouched." >&2
+  exit 1
+fi
 release=$(mktemp -d "$root/build-XXXXXXXX")
 mkdir "$release/worker"
 cp worker/run.sh "$release/worker/"
 cp package.json package-lock.json viewer.html "$release/"
-npm ci --prefix "$release" --ignore-scripts --no-audit --no-fund
+npm ci --prefix "$release" --include=optional --ignore-scripts --no-audit --no-fund
 go build -o "$release/evals" .
 bin="$(dirname "$(command -v node)")":$(dirname "$(command -v claude)"):$(dirname "$(command -v jq)"):/usr/bin:/bin:/usr/sbin:/sbin
 state="$root/runs"
@@ -36,8 +65,14 @@ if previous=$(launchctl print "$domain/$label" 2>/dev/null); then
     echo "Self-review is running. Wait for it to finish before upgrading." >&2
     exit 1
   fi
+  [[ -n $old ]]
   launchctl bootout "$domain/$label"
+  stopped=true
 fi
 ln -sfn "$release" "$root/current"
 install -m 600 "$file" "$plist"
 launchctl bootstrap "$domain" "$plist"
+# Commit only after launchd accepts the replacement.
+stopped=false
+release=
+if [[ -n $old ]]; then rm -rf "$old"; fi

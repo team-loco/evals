@@ -2,12 +2,18 @@
 
 A report-only CLI for evaluating software design and testing strategy. It reads selected files or committed Git trees and sends bounded groups to Codex and Claude Code through [acpx](https://github.com/openclaw/acpx). It checks citations, reports issues and counts provider usage. It does not run the target’s tests, build or linters, apply fixes or create tickets.
 
+## Development and test checkouts
+
+For a plan or Go tests, skip npm entirely. For browser checks use `npm ci --ignore-scripts`. The project .npmrc omits optional dependencies by default. That leaves the large platform-specific Claude and Codex executables out of each temporary checkout. Remove the generated node_modules directory in your own disposable checkout after verification.
+
+Use one trusted live installation with the matching lockfile. On a Mac with the scheduled worker installed, pass `-acpx "$HOME/Library/Application Support/team-loco/evals/worker/current/node_modules/.bin/acpx"` to the CLI from a separate checkout. The scheduled installation includes its own dependencies. Installing it requires no npm install in the checkout.
+
 ## Run locally
 
 Use Go 1.27+, Node 22.13+ and credentials already configured for the [Codex](https://github.com/openclaw/acpx/blob/main/agents/Codex.md) and [Claude](https://github.com/openclaw/acpx/blob/main/agents/Claude.md) ACP adapters. Run from the project root.
 
 ```sh
-npm ci --ignore-scripts
+npm ci --ignore-scripts --include=optional
 go build .
 ./evals testdata/broken.txt
 ./evals -profile profiles/loco/review.md testdata/broken.txt
@@ -190,7 +196,7 @@ GitHub Actions runs deterministic checks for PRs, main pushes and manual dispatc
 Use the same signed-in account for the worker and the CLI logins. The foreground worker requires Bash, jq, Node and Claude Code on PATH, the locked npm dependencies and a built evaluator. It checks for a ChatGPT login and a first-party Claude Pro or Max session. The worker strips inherited API keys and cloud configuration, checks the acpx configuration for overrides and stops before review if those checks fail. Keep the account's provider configuration trusted. Login checks cannot determine subscription balances or guarantee how providers bill overages.
 
 ```sh
-npm ci --ignore-scripts
+npm ci --ignore-scripts --include=optional
 go build .
 bash worker/run.sh "$HOME/.local/state/evals" check
 bash worker/run.sh "$HOME/.local/state/evals"
@@ -200,7 +206,7 @@ The first invocation checks both logins and plans without dispatching. The secon
 
 ### Schedule on macOS
 
-From a reviewed checkout, run `bash worker/install-macos.sh`. This installs a copy of the current build, its pinned adapters and the viewer. A per-user LaunchAgent runs Mondays at 05:17 machine time while logged in. Installing performs a preflight only. Reinstall after approving an updated build. The job never fetches or runs new revisions by itself.
+From a reviewed checkout, run `bash worker/install-macos.sh`. This installs a copy of the current build, its pinned adapters and the viewer. A per-user LaunchAgent runs Mondays at 05:17 machine time while logged in. Installing performs a preflight only. Reinstall after approving an updated build. Keep files and reports outside the generated build directory. A successful upgrade removes the previous build. A failed preflight discards the staged copy. If launchd rejects the replacement, the installer restores the previous build and registration. The job never fetches or runs new revisions by itself.
 
 ```sh
 root="$HOME/Library/Application Support/team-loco/evals/worker"
@@ -216,7 +222,7 @@ To disable it, run `launchctl bootout "gui/$(id -u)/build.loco.evals.self"` and 
 
 ### Move to a home lab
 
-Disable the Mac job first. Install a reviewed checkout on the new host, build for that machine, install the locked npm dependencies, and sign in there using both CLIs. Avoid copying authentication files. Test the foreground command in check mode under the service account. Schedule the same foreground command without the word `check` using one cron job or systemd timer. Use a private absolute state path, a PATH with the required tools and a single active run per state directory. For example, with the checkout under `/srv/evals` and a user crontab on Linux:
+Disable the Mac job first. Install a reviewed checkout on the new host, build for that machine, install the locked npm dependencies with `npm ci --ignore-scripts --include=optional`, and sign in there using both CLIs. Avoid copying authentication files. Test the foreground command in check mode under the service account. Schedule the same foreground command without the word `check` using one cron job or systemd timer. Use a private absolute state path, a PATH with the required tools and a single active run per state directory. For example, with the checkout under `/srv/evals` and a user crontab on Linux:
 
 ```cron
 17 5 * * 1 /usr/bin/flock -n /srv/evals-state/worker.lock /bin/bash /srv/evals/worker/run.sh /srv/evals-state

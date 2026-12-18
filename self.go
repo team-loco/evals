@@ -24,7 +24,7 @@ func selfReview() (inventory, string, error) {
 		return inv, "", err
 	}
 	execution, system, viewer := map[string][]string{}, map[string][]string{}, map[string][]string{}
-	names := []string{".github/workflows/self-check.yml", "worker/run.sh", "worker/install-macos.sh", "worker/test.sh"}
+	names := []string{".github/workflows/self-check.yml", "worker/run.sh", "worker/install-macos.sh", "worker/install-test.sh", "worker/test.sh"}
 	for _, e := range entries {
 		if !e.IsDir() {
 			names = append(names, e.Name())
