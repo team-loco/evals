@@ -25,8 +25,10 @@ cleanup() {
     fi
     rm -rf "$release"
   fi
+  if $stopped && ! launchctl bootstrap "$domain" "$plist"; then
+    echo "Previous build restored but launchd rejected registration." >&2
+  fi
   rmdir "$root/install.lock"
-  if $stopped; then launchctl bootstrap "$domain" "$plist"; fi
 }
 trap cleanup EXIT
 if [[ -L $root/current ]]; then
