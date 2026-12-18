@@ -183,7 +183,47 @@ node viewer.test.mjs
 
 Rebuild the binary before evaluating edits. The self-review uses embedded Go sources including tests, the viewer and its browser test, the self-check workflow, dependency manifests and review objectives. The plan lists exact inputs and a fingerprint. Review the build tree for private files before building a distributable binary. Four assignments examine evidence, accounting, testing and the viewer. The Go test reviewer receives the tests and production code together. Evidence and budget reviewers skip test fixtures. The viewer reviewer gets the browser code, browser tests and report path. Each assignment hashes its own inputs. Each provider also receives two isolated release gates. Each provider must cite the flawed conditional, demonstrate a failing pair of inputs with the observed and required publish decisions, and receive support from the other provider. Both inputs and outcomes are checked against the truth table. The valid gate must remain unflagged. A missed control, unexpected citation, failed review or pending challenge makes the run partial. The synthetic control findings are labeled separately from the evaluator source.
 
-CI exercises the engine and browser on PRs, pushes to main, weekly and on manual dispatch. Live jobs run only on trusted main when the repository variable `EVALS_LIVE_SELF` is `true` and both `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` secrets are configured. No provider secrets are supplied to PR jobs. The call budget applies per run, and hosted runners start without a review cache. Only aggregate counts appear in the job summary. Live CI fails on any evaluator P0 or P1 claim, including disputed observations, and on incomplete work or failed controls. Hosted reports stay in runner temporary storage and expire with the job. For private history, run locally with a persistent cache and use `-baseline`. Never upload self-review reports automatically from a public project.
+GitHub Actions runs deterministic checks for PRs, main pushes and manual dispatch. Its self-review command plans only. The worker regression uses local stub adapters. No hosted step needs a provider secret.
+
+### Local subscription worker
+
+Use the same signed-in account for the worker and the CLI logins. The foreground worker requires Bash, jq, Node and Claude Code on PATH, the locked npm dependencies and a built evaluator. It checks for a ChatGPT login and a first-party Claude Pro or Max session. The worker strips inherited API keys and cloud configuration, checks the acpx configuration for overrides and stops before review if those checks fail. Keep the account's provider configuration trusted. Login checks cannot determine subscription balances or guarantee how providers bill overages.
+
+```sh
+npm ci --ignore-scripts
+go build .
+bash worker/run.sh "$HOME/.local/state/evals" check
+bash worker/run.sh "$HOME/.local/state/evals"
+```
+
+The first invocation checks both logins and plans without dispatching. The second spends subscription usage on the embedded evaluator only. It has a 24-call cap including retries and challenges. This is not a token cap. Successful assignments can be reused for 30 days. Reinstalling at the same logical path preserves reuse. Changing the npm lockfile invalidates cached worker reviews. Each run gets a private directory with a worker log and exit code. Runs reaching export include Markdown and JSON. The latest JSON becomes the next baseline, even if partial. A preflight failure leaves the previous report in place. A partial review or evaluator P0/P1 exits nonzero, including disputed claims. Read the challenge before acting. Keep the ledger and reports private. They persist until removed.
+
+### Schedule on macOS
+
+From a reviewed checkout, run `bash worker/install-macos.sh`. This installs a copy of the current build, its pinned adapters and the viewer. A per-user LaunchAgent runs Mondays at 05:17 machine time while logged in. Installing performs a preflight only. Reinstall after approving an updated build. The job never fetches or runs new revisions by itself.
+
+```sh
+root="$HOME/Library/Application Support/team-loco/evals/worker"
+launchctl print "gui/$(id -u)/build.loco.evals.self"
+# Start a real run now, outside the normal schedule
+launchctl kickstart "gui/$(id -u)/build.loco.evals.self"
+# The launcher logs the directory of each invocation
+tail -1 "$root/launch.log"
+# Load "$root/runs/latest.json" in viewer.html
+```
+
+To disable it, run `launchctl bootout "gui/$(id -u)/build.loco.evals.self"` and remove `~/Library/LaunchAgents/build.loco.evals.self.plist`. This leaves private reports intact.
+
+### Move to a home lab
+
+Disable the Mac job first. Install a reviewed checkout on the new host, build for that machine, install the locked npm dependencies, and sign in there using both CLIs. Avoid copying authentication files. Test the foreground command in check mode under the service account. Schedule the same foreground command without the word `check` using one cron job or systemd timer. Use a private absolute state path, a PATH with the required tools and a single active run per state directory. For example, with the checkout under `/srv/evals` and a user crontab on Linux:
+
+```cron
+17 5 * * 1 /usr/bin/flock -n /srv/evals-state/worker.lock /bin/bash /srv/evals/worker/run.sh /srv/evals-state
+```
+
+Create the private state directory before installing the cron entry. Transfer a closed ledger and report directories only if history is needed. Recreate the absolute latest report link for the destination path.
+
 
 ## Read the report
 

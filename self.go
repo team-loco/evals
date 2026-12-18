@@ -8,7 +8,7 @@ import (
 
 // The self-review follows the exact build being executed, independent of cwd.
 //
-//go:embed *.go viewer.html viewer.test.mjs browser.mjs browser.test.mjs self.md .github/workflows/self-check.yml go.mod package.json
+//go:embed *.go viewer.html viewer.test.mjs browser.mjs browser.test.mjs self.md worker/*.sh .github/workflows/self-check.yml go.mod package.json
 var evaluator embed.FS
 
 const calibrationRole = "release-contract"
@@ -24,7 +24,7 @@ func selfReview() (inventory, string, error) {
 		return inv, "", err
 	}
 	core, tests, viewer := map[string][]string{}, map[string][]string{}, map[string][]string{}
-	names := []string{".github/workflows/self-check.yml"}
+	names := []string{".github/workflows/self-check.yml", "worker/run.sh", "worker/install-macos.sh", "worker/test.sh"}
 	for _, e := range entries {
 		if !e.IsDir() {
 			names = append(names, e.Name())
