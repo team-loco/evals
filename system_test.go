@@ -212,3 +212,48 @@ func TestInvalidScopeCannotDispatchEverything(t *testing.T) {
 		}
 	}
 }
+
+func TestStretchGoals(t *testing.T) {
+	var c systemConfig
+	err := json.Unmarshal([]byte(`{"stretchGoals":true,"flows":{"publish":["api.txt","worker.txt"],"other":["private.txt","api.txt"]}}`), &c, json.RejectUnknownMembers(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func() inventory {
+		return inventory{units: []*unit{{name: "app", sources: map[string][]string{"api.txt": {"enqueue()"}, "worker.txt": {"ack()"}, "private.txt": {"unrelated"}}}}}
+	}
+	inv := build()
+	if inv.system(c) == nil {
+		t.Fatal("unbounded stretch run accepted")
+	}
+	c.ReviewFlow = "publish"
+	inv = build()
+	if err := inv.system(c); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := (options{refresh: true}).tasks(inv, "")
+	if err != nil || len(tasks) != 4 {
+		t.Fatal(err, len(tasks))
+	}
+	for provider, target := range map[string]string{"codex": "50%", "claude": "100x"} {
+		var control, stretch task
+		for _, a := range tasks {
+			if a.provider != provider {
+				continue
+			}
+			if strings.Contains(a.prompt, target) {
+				stretch = a
+			} else {
+				control = a
+			}
+		}
+		if control.key == "" || stretch.key == "" || control.key == stretch.key || control.role == stretch.role {
+			t.Fatal("missing independent comparison", provider)
+		}
+		for _, a := range []task{control, stretch} {
+			if strings.Contains(a.prompt, "unrelated") || !strings.Contains(a.prompt, "enqueue()") || !strings.Contains(a.prompt, "ack()") {
+				t.Fatal("wrong journey", a.role)
+			}
+		}
+	}
+}
