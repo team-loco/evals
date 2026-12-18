@@ -17,6 +17,7 @@ import (
 )
 
 type unit struct {
+	upstream string
 	roles    []assignment
 	name     string
 	sources  map[string][]string
@@ -26,6 +27,8 @@ type unit struct {
 }
 
 type inventory struct {
+	lockRegister []string
+	controls     []assessment
 	runtime      []string
 	measurements []string
 	units        []*unit
@@ -253,6 +256,12 @@ func (inv *inventory) group(label string, roots map[string]bool, inputs []blob, 
 }
 
 func (inv inventory) plan(w io.Writer) {
+	for _, lock := range inv.lockRegister {
+		fmt.Fprintln(w, lock)
+	}
+	for _, c := range inv.controls {
+		fmt.Fprintln(w, "Control", c.Control, c.State, c.Scope)
+	}
 	for _, rev := range inv.snapshots {
 		fmt.Fprintln(w, "Snapshot", rev)
 	}

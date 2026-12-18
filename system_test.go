@@ -52,3 +52,40 @@ func TestManifestOnlyBoundary(t *testing.T) {
 	}
 	t.Fatal("missing npm comparison")
 }
+
+func TestTransitiveInvalidation(t *testing.T) {
+	keys := func(version string) map[string]string {
+		var inv inventory
+		for _, root := range []string{"core", "fleet", "client", "other"} {
+			text := "fixed"
+			if root == "core" {
+				text = version
+			}
+			inv.units = append(inv.units, &unit{name: root, sources: map[string][]string{root + "/rules.md": {text}}})
+		}
+		config := systemConfig{DependsOn: map[string][]string{"fleet": {"core"}, "client": {"fleet"}, "core": {"fleet"}}}
+		if err := inv.system(config); err != nil {
+			t.Fatal(err)
+		}
+		tasks, err := (options{refresh: true}).tasks(inv, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, task := range tasks {
+			if task.role == "architecture" {
+				out[task.unit.name] = task.key
+			}
+		}
+		return out
+	}
+	before, after := keys("A"), keys("B")
+	if len(before) != 4 || len(after) != 4 {
+		t.Fatal("incomplete plan")
+	}
+	for _, root := range []string{"core", "fleet", "client", "other"} {
+		if (before[root] == after[root]) != (root == "other") {
+			t.Fatalf("incorrect reuse %s", root)
+		}
+	}
+}

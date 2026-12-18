@@ -14,6 +14,8 @@ import (
 )
 
 type systemConfig struct {
+	DependsOn   map[string][]string `json:"dependsOn"`
+	LockTrials  []lockTrial         `json:"lockTrials"`
 	Requires    dependencies        `json:"requires"`
 	Outages     map[string][]string `json:"outages"`
 	Loads       []loadModel         `json:"loads"`
@@ -73,9 +75,11 @@ func (inv *inventory) system(config systemConfig) error {
 	modules := map[string]*module{}
 	files := map[string][]string{}
 	owners := map[string]string{}
+	edges := map[string]map[string]bool{}
+	fileOwners := map[string]string{}
 	var topology []string
 	for _, u := range inv.units {
-		if u.coverage {
+		if u.coverage || u.roles != nil {
 			continue
 		}
 		u.roles = append(reviewers(u), specialists(u)...)
@@ -90,6 +94,7 @@ func (inv *inventory) system(config systemConfig) error {
 			}
 			lines := u.sources[name]
 			files[name] = lines
+			fileOwners[name] = root
 			m.files[name] = lines
 			var id string
 			switch path.Base(name) {
@@ -171,6 +176,7 @@ func (inv *inventory) system(config systemConfig) error {
 			if dest == "" || dest == root {
 				continue
 			}
+			link(edges, root, dest)
 			topology = append(topology, fmt.Sprintf("%s -> %s via %s in %s", root, dest, imp, m.imports[imp][0]))
 			var producers []string
 			for name := range modules[dest].files {
@@ -187,6 +193,9 @@ func (inv *inventory) system(config systemConfig) error {
 			}
 			inv.boundary(root+" -> "+dest+" via "+imp, files, m.imports[imp], producers)
 		}
+	}
+	if err := declaredEdges(config.DependsOn, modules, edges, &topology); err != nil {
+		return err
 	}
 	for _, flow := range slices.Sorted(maps.Keys(config.Flows)) {
 		selected := map[string][]string{}
@@ -217,6 +226,9 @@ func (inv *inventory) system(config systemConfig) error {
 			{"codex", "journey", "Follow this end-to-end journey: " + flow + ". Compare semantics, scope, naming, defaults, web/CLI decisions and API ownership. Explain where independent implementations can diverge and what moving a decision would cost."},
 			{"claude", "resilience", "Trace this journey through partial failures, retries, recovery and growth: " + flow + ". Challenge the need for each component and the cost of swapping it. Distinguish common fate from standalone outages."}})
 	}
+	if err := inv.locks(files, config.LockTrials); err != nil {
+		return err
+	}
 	if err := inv.simulate(config); err != nil {
 		return err
 	}
@@ -224,6 +236,9 @@ func (inv *inventory) system(config systemConfig) error {
 	inv.contextGroup("whole system", map[string][]string{"@topology": topology}, []assignment{
 		{"codex", "topology", "Question this system as a whole. Look for cycles, bottlenecks, tight coupling and ownership conflicts across modules. Separate static imports, declared requirements and sampled calls. Only declared requirements establish modeled dependency. Never infer runtime outages or absence from this map alone."},
 		{"claude", "alternatives", "Independently challenge architectural assumptions. What could be deleted or made replaceable? Consider operational cost and counterarguments. A static dependency does not prove a runtime dependency."}})
+	if err := inv.impact(modules, edges, fileOwners); err != nil {
+		return err
+	}
 	return inv.experiments(config.Experiments)
 }
 
@@ -283,4 +298,27 @@ func (inv *inventory) boundary(name string, files map[string][]string, consumers
 		}
 		inv.contextGroup(fmt.Sprintf("%s #%d", name, part), packet, []assignment{{"claude", "boundary", "Trace the producer and consumer together. Check contract ownership, duplicated work, inconsistent defaults, error propagation, independent deployment and failure coupling. Treat this as partial package context. Package names do not establish runtime traffic."}})
 	}
+}
+
+// Repeat the shared sources in each packet so each reviewer can see
+// both the implementation and at least one caller or test.
+func (inv *inventory) paired(subject string, core, additional map[string][]string, roles []assignment) {
+	cost := func(name string, lines []string) int { return len(name) + len(strings.Join(lines, "\n")) }
+	base := 0
+	for name, lines := range core {
+		base += cost(name, lines)
+	}
+	packet := maps.Clone(core)
+	size := base
+	for _, name := range slices.Sorted(maps.Keys(additional)) {
+		n := cost(name, additional[name])
+		if size+n > maxBytes && size > base {
+			inv.contextGroup(subject, packet, roles)
+			packet = maps.Clone(core)
+			size = base
+		}
+		packet[name] = additional[name]
+		size += n
+	}
+	inv.contextGroup(subject, packet, roles)
 }

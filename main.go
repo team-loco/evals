@@ -26,7 +26,10 @@ func main() {
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context) (runErr error) {
+	recoverID := flag.String("recover", "", "re-export a completed run by ID to a new -out file")
+	policyFile := flag.String("policy", "", "trusted local scope, budget and security controls")
+	recordsFile := flag.String("assessments", "", "signed control metadata, requires -policy")
 	self := flag.Bool("self", false, "review the built evaluator and score two release controls")
 	profile := flag.String("profile", "", "plain text review objectives")
 	prices := flag.String("rates", "", "JSON model rates in USD per million tokens")
@@ -55,6 +58,31 @@ func run(ctx context.Context) error {
 	output := flag.String("out", "", "new JSON report path (default private timestamped file)")
 	baseline := flag.String("baseline", "", "compare with a previous JSON report")
 	flag.Parse()
+	var ruleset policy
+	var records []attestation
+	if *policyFile != "" {
+		if *self || *recoverID != "" || *fetch {
+			return errors.New("apply -policy only to target reviews")
+		}
+		if err := readOperatorInput(*policyFile, &ruleset); err != nil {
+			return err
+		}
+		if ruleset.MaxCalls != nil {
+			opts.limit = min(opts.limit, *ruleset.MaxCalls)
+		}
+		if !ruleset.AllowResearch && (*papers != "" || *topic != "" || *projects != "") {
+			return errors.New("policy prohibits outbound research")
+		}
+		*system = true
+	}
+	if *recordsFile != "" {
+		if *policyFile == "" {
+			return errors.New("assessments require a trusted policy")
+		}
+		if err := readOperatorInput(*recordsFile, &records); err != nil {
+			return err
+		}
+	}
 	var previous *document
 	if *baseline != "" {
 		d, err := readBaseline(*baseline)
@@ -72,6 +100,23 @@ func run(ctx context.Context) error {
 		if err := os.MkdirAll(filepath.Dir(*output), 0700); err != nil {
 			return err
 		}
+	}
+	if *recoverID != "" {
+		if *output == "" || flag.NArg() != 0 || opts.plan || *self || *fetch {
+			return errors.New("-recover requires -out and no evaluation inputs")
+		}
+		store, err := openLedger(opts.cache, true)
+		if err != nil {
+			return err
+		}
+		if store != nil {
+			defer func() { runErr = errors.Join(runErr, store.db.Close()) }()
+		}
+		data, err := store.recover(*recoverID)
+		if err != nil {
+			return err
+		}
+		return writeReport(*output, data)
 	}
 	if *configPath != "" || *traces != "" {
 		*system = true
@@ -159,6 +204,11 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if *policyFile != "" {
+			if err := ruleset.enforce(&inv, records, time.Now()); err != nil {
+				return err
+			}
+		}
 		if *traces != "" {
 			if err := inv.readTraces(*traces); err != nil {
 				return err
@@ -177,11 +227,21 @@ func run(ctx context.Context) error {
 	if opts.plan {
 		inv.plan(os.Stdout)
 	}
+	opts.store, err = openLedger(opts.cache, opts.plan)
+	if err != nil {
+		return err
+	}
+	if opts.store != nil {
+		defer func() { runErr = errors.Join(runErr, opts.store.db.Close()) }()
+	}
 	tasks, err := opts.tasks(inv, contextData)
 	if err != nil {
 		return err
 	}
-	combined := report{Gaps: inv.gaps, units: len(inv.units), excluded: inv.excluded, snapshots: inv.snapshots, links: links}
+	combined := report{coverage: inv.lockRegister, store: opts.store, Gaps: inv.gaps, units: len(inv.units), excluded: inv.excluded, snapshots: inv.snapshots, links: links}
+	for _, c := range inv.controls {
+		combined.coverage = append(combined.coverage, "control "+c.Control+" · "+c.State)
+	}
 	if err := opts.evaluate(ctx, tasks, &combined); err != nil {
 		return err
 	}

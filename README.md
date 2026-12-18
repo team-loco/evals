@@ -145,7 +145,7 @@ The default limit is 12 reviewer calls with at most four in flight. The engine r
 
 Successful submissions are stored separately under the user cache directory in `team-loco/evals`. Choose a trusted private directory with `-cache`. Reports and evidence may contain private code excerpts. The engine rebuilds the deterministic inventory locally, hashes numbered content and review instructions, and revalidates cached citations. On a warm run, only changed or expired assignments consume provider calls. Failed submissions are never written. A reverted input can reuse its earlier valid result.
 
-The review lifetime defaults to 30 days. Use `-ttl 24h` to shorten it, `-refresh` to replace results on success or `-epoch name` to distinguish model versions, deployment assumptions or a new review policy. Changes to an adapter in place or a provider’s default model are not discovered automatically. Cache matches describe the supplied context only. There is no transitive semantic dependency analysis yet.
+The review lifetime defaults to 30 days. Use `-ttl 24h` to shorten it, `-refresh` to replace results on success or `-epoch name` to distinguish model versions, deployment assumptions or a new review policy. Changes to an adapter in place or a provider’s default model are not discovered automatically. Cache matches describe the supplied context only. Cross-module invalidation follows known dependency edges. It does not infer semantic equivalence.
 
 ### Public framework evidence
 
@@ -198,6 +198,86 @@ Use `-rates private-rates.json` to supply your own prices in USD per million tok
 ```
 
 Provider cost and rate-card estimates describe overlapping usage. Neither is proof of a subscription charge. A subtotal shows how many attempts or model rows supplied the necessary data. Amounts do not include infrastructure or work outside this run.
+
+## Private ledger and recovery
+
+The build requires CGO and a C compiler for SQLite. Keep `-cache` on a trusted local filesystem. Evaluation runs create a private `reviews.sqlite` there. This database now owns cached review results. Old loose JSON review entries are not imported. Research responses are cached separately. Use a persistent private directory instead of an evictable system cache for durable history. Keep reports, cache directories and private configuration outside source inputs.
+
+```sh
+./evals -cache "$HOME/.evals" -out reports/first.json testdata/broken.txt
+./evals -cache "$HOME/.evals" -recover "$(jq -r .runId reports/first.json)" -out reports/restored.json
+```
+
+Run IDs also appear on stderr. Every attempt reserves one call before dispatch. A six-minute lease outlasts the five-minute worker deadline. A second coordinator cannot claim a live lease or accept a superseded response. Commit usage and validated evidence together. A failed or interrupted attempt never replaces the last good result. Rerun the same inputs to reuse finished assignments and issue a new run ID and budget. A crash after provider dispatch can still incur a charge even if the client never receives usage. One host and one local database are the coordination boundary. Avoid simultaneous writers to separate restored copies.
+
+The engine saves the final JSON and checksum before exporting. Recover complete or partial reports without source files or providers. A recovery requires a new path. Hash checks detect accidental corruption, not a malicious database owner. Stop workers before copying a database. Back up and restore only within a private, owner-controlled location. Database snapshots include sensitive findings, citations and usage. Retain or delete them according to your local policy.
+
+## Policy and independent assessment evidence
+
+```sh
+./evals -policy private/policy.json -plan ../service
+./evals -policy private/policy.json -assessments private/records.json -batch ../service
+```
+
+A policy enables system review. An example policy follows. Replace the key placeholder with the base64-encoded 32-byte Ed25519 public key of the independent authority. Keep the signing key outside the evaluator.
+
+```json
+{
+  "maxCalls": 8,
+  "allowResearch": false,
+  "deny": ["service/private"],
+  "controls": {
+    "approval": {
+      "files": ["service/api/approve.go", "service/api/roles.go"],
+      "requirement": "Only owners may approve a release.",
+      "authority": "<public key>"
+    }
+  }
+}
+```
+
+A deny pattern matches a path using Go path.Match, or a literal directory prefix. A match aborts dispatch. The cap can only lower the CLI budget. Outbound public research requires explicit permission under a policy. Optional `pins` maps every repository label to its expected full commit hash. A pinned run rejects additional roots or loose inputs. Use the plan to verify the source list. Protect the policy and assessment files themselves, as well as all profiles, experiment inputs and private data.
+
+The control scope printed by the plan covers the identifier, approved authority, requirement, selectors, matching paths and content. Two defensive reviewers examine the requirement. Models cannot issue approvals. Import a JSON array of records with `control`, `scope`, `reference`, `verdict` (pass or fail), `expires` (Unix seconds) and `signature` (base64). Sign the exact UTF-8 fields in this order, separated and terminated by LF.
+
+```text
+evals-assessment-v1
+<control>
+<scope>
+<opaque reference>
+<verdict>
+<expires>
+```
+
+Store only an opaque ID in the reference. Never supply raw assessment notes. The evaluator checks signatures and marks missing, expired, failed or superseded evidence as a coverage gap. A changed scope requires a new assessment. A valid attestation confirms what the authority signed. The evaluator does not perform penetration tests.
+
+## Database locks
+
+System reviews inventory explicit row, table and advisory lock candidates in SQL. These are line-based heuristics. Implicit locks, dynamic SQL and multiline clauses can escape discovery. Named query calls in Go are associated by method name. Check for unrelated methods with the same name. Every packet keeps the SQL and as many callers as fit. Two specialists examine the invariant and availability independently. Each unmeasured candidate is a gap.
+
+For each lock, document its owner, transaction boundary, acquisition order, protected invariant and cancellation behavior. Use a disposable database with the actual migration and caller. Compare the same bounded transaction sequence with and without the lock only in the fixture. Check lost updates, duplicate work, ordering violations and recovery after cancellation. Separately measure unrelated users' progress, acquisition delay, blocking time, active and queued connections, timeout count and post-release recovery. Compare direct connections with the deployed pooler before making production claims. Stop when the approved time or resource envelope is reached.
+
+The following synthetic example is a schema illustration. Put the `lockTrials` array in the system configuration. Copy the path, line and digest from the plan. The digest covers the SQL file and matched callers. Recheck environmental assumptions separately whenever the schema, workload or pool settings change.
+
+```json
+{
+  "lockTrials": [{
+    "source": "service/db/jobs.sql:2", "digest": "<digest>",
+    "invariant": "Only one worker can claim the job",
+    "protocol": "Two fixture workers, isolated database, direct pool",
+    "withViolations": 0, "withoutViolations": 1,
+    "pool": 4, "waiters": 1, "timeouts": 0, "limitMS": 40,
+    "lockWaitMS": [50], "acquireMS": [3], "baselineMS": [2],
+    "unrelatedMS": [75], "recoveredMS": [1]
+  }]
+}
+```
+
+The viewer's Coverage tab lists the measured p95s, sample sizes and unrelated latency budget. Supplied data is not independent proof. A small sample or zero violations cannot establish redundancy or safe capacity. Capture at least 1,000 observations for warm tail comparisons, independent repetitions, a separate idle baseline, busy and quiet tenants, and bounded contention around the actual connection limit.
+
+## Change impact
+
+System runs key consumer reviews on reachable producer modules for resolved Go imports and npm declarations. For indirectly connected checkouts, add `"dependsOn": {"client": ["service/api"]}` to system configuration using the module labels from the plan. The left side consumes the right side. Cycles terminate. A producer change invalidates downstream consumers and journeys touching them, while disconnected modules retain their results. Include a journey with the specific files to let reviewers see both implementations. The dependency graph is conservative and cannot infer every external connection.
 
 ## Limits
 
