@@ -1,0 +1,91 @@
+{
+  "flows": {
+    "deployment terminology": [
+      "core/api/pkg/converter/deployment.go",
+      "core/cmd/loco/resource/deployment.go",
+      "core/web/src/pages/deployments/columns.tsx"
+    ],
+    "worker delivery": [
+      "fleet/.github/workflows/worker-gitops.yml",
+      "fleet/bases/worker/loco.yaml",
+      "core/charts/loco-worker/Chart.yaml",
+      "core/charts/loco-worker/values.yaml",
+      "core/cmd/internal/gitops/init.go",
+      "core/cmd/locoadm/cluster/enrollment.go",
+      "fleet/bases/flux-system/flux-operator.yaml",
+      "core/docs/tdd/flux-gitops.md"
+    ],
+    "event publication": [
+      "core/api/db/db.go",
+      "core/api/events/publisher.go",
+      "core/api/events/list.go",
+      "core/api/queries/events.sql",
+      "core/api/config.go"
+    ],
+    "readiness and routing": [
+      "core/api/health.go",
+      "core/api/main.go",
+      "core/charts/loco-control-plane/templates/api-deployment.yaml",
+      "core/charts/loco-control-plane/templates/api-service.yaml",
+      "core/charts/loco-control-plane/templates/api-route.yaml"
+    ],
+    "deployment status": [
+      "core/api/service/deployment_status.go",
+      "core/api/queries/deployment.sql",
+      "core/api/pkg/converter/deployment.go",
+      "core/agent/pkg/appwatch/appwatch.go",
+      "core/web/src/pages/deployments/columns.tsx"
+    ],
+    "build delivery": [
+      "core/api/service/build_dispatch.go",
+      "core/controller/internal/builds/job.go",
+      "core/controller/internal/builds/cache.go",
+      "core/builder/main.go"
+    ],
+    "workload convergence": [
+      "core/agent/pkg/applier/applier.go",
+      "core/controller/internal/controller/placement_controller.go",
+      "core/agent/pkg/appwatch/appwatch.go"
+    ],
+    "telemetry retention": [
+      "core/observability-proxy/main.go",
+      "core/internal/clickhouse/migrations/00001_otel_logs.sql",
+      "core/internal/clickhouse/migrationlock/migrationlock.go",
+      "core/api/service/observability_tail.go"
+    ],
+    "dashboard startup": [
+      "core/web/src/main.tsx",
+      "core/web/src/App.tsx",
+      "core/web/src/lib/lazy-pages.ts"
+    ],
+    "request authorization": [
+      "core/api/interceptor/auth.go",
+      "core/api/auth/resolver.go",
+      "core/api/authz/authz.go",
+      "core/api/service/authorize.go"
+    ],
+    "deploy defaults": [
+      "core/cmd/loco/infra/deploy.go",
+      "core/api/service/deploy.go",
+      "core/api/queries/deployment.sql"
+    ]
+  },
+  "dependsOn": {
+    "fleet": [
+      "core/charts/loco-worker",
+      "core/charts/loco-control-plane"
+    ]
+  },
+  "decisions": {
+    "worker delivery": {
+      "incumbent": "Flux",
+      "alternative": "Argo CD",
+      "requirement": "An operator can reconcile worker releases, track convergence and recover from a failed rollout without changing application intent. Distinguish installation tooling from runtime contracts."
+    },
+    "dashboard startup": {
+      "incumbent": "current route loading policy",
+      "alternative": "navigation-triggered loading with intent prefetch",
+      "requirement": "Minimize JavaScript before first useful interaction while keeping subsequent navigation responsive on slow links."
+    }
+  }
+}

@@ -319,3 +319,23 @@ System runs key consumer reviews on reachable producer modules for resolved Go i
 Graphs combine partial source analysis with optional sampled traces and operator declarations. The evaluator does not infer all indirect dependencies, establish market consensus, run target workloads, confirm fixes or prove that all defects were found. Live self-review requires trusted local provider configuration.
 
 MIT licensed.
+
+## Reproduce a Loco evaluation
+
+Keep trusted Git checkouts named `core` and `fleet` beside this clone. The public profile supplies eleven journeys and two architecture comparisons. Keep credentials, policy, traces, actual measurements and reports local.
+
+```sh
+go build .
+./evals -profile profiles/loco/review.md -config profiles/loco/system.json -plan ../core ../fleet
+bash profiles/loco/measure.sh
+```
+
+The optional script requires Bash, jq, Docker with the exact PostgreSQL image from the Core control plane chart already cached, and the Go dependencies for Core. It builds a separate probe against a temporary clone. Three network-disabled databases apply Core migrations and use only synthetic records. The evaluator itself runs with a zero call budget. The script prints the private run directory. Open its partial `report.json` in the viewer and inspect Coverage.
+
+The comparison changes the first transaction's counter read. A second publisher uses the normal application path in both runs. The probe checks for rejected duplicate positions and missing stream entries. A separate experiment measures 1,000 reads before, during and after one publisher waits, per database. The block is confirmed in PostgreSQL. The wait sample is a lower bound taken before release. A failed probe aborts the run. The 1 ms budget is illustrative. Empty table reads do not establish API latency, pool saturation or availability under sustained load.
+
+The generated `config.json` binds trials to a Core revision in addition to the SQL and caller digest. A mismatched revision marks the evidence stale. Rerun after database or environment changes. For a bounded provider review, replace RUN below with the printed directory and supply a private policy and rates. Repeat with the same inputs to continue.
+
+```sh
+./evals -profile profiles/loco/review.md -config "$RUN/config.json" -policy "$POLICY" -rates "$RATES" -batch -max-calls 12 ../core ../fleet
+```

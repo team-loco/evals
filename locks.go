@@ -9,13 +9,14 @@ import (
 	"strings"
 )
 
-// Candidates are review obligations. Only an controlled comparison
+// Candidates are review obligations. Only a controlled comparison
 // can establish a lock's effect, and static matches can include dead SQL.
 var lockClause = regexp.MustCompile(`(?i)\b(for\s+(no\s+key\s+update|update|key\s+share|share)|lock\s+table|pg_(try_)?advisory(_xact)?_lock(_shared)?\s*\()`)
 var queryName = regexp.MustCompile(`^\s*--\s*name:\s*([A-Za-z_]\w*)`)
 var goCall = regexp.MustCompile(`\.([A-Za-z_]\w*)\s*\(`)
 
 type lockTrial struct {
+	Revision          string    `json:"revision,omitempty"`
 	Source            string    `json:"source"`
 	Digest            string    `json:"digest"`
 	Invariant         string    `json:"invariant"`
@@ -108,7 +109,9 @@ func (inv *inventory) locks(files map[string][]string, trials []lockTrial) error
 			if ok {
 				delete(bySource, id)
 				state = "stale"
-				if trial.Digest == hash {
+				root, _, _ := strings.Cut(file, "/")
+				sameRevision := trial.Revision == "" || slices.Contains(inv.snapshots, root+" "+trial.Revision)
+				if trial.Digest == hash && sameRevision {
 					summary, err := trial.summary()
 					if err != nil {
 						return err

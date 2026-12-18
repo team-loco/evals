@@ -28,7 +28,12 @@ func TestLockReview(t *testing.T) {
 		t.Fatalf("wrong p95 boundary %v %v", boundary.measurements, err)
 	}
 	trial.UnrelatedMS[1] = 41
-	var measured inventory
+	trial.Revision = "a"
+	changedPool := inventory{snapshots: []string{"db b", "other a"}}
+	if err := changedPool.locks(files, []lockTrial{trial}); err != nil || len(changedPool.gaps) != 1 || len(changedPool.measurements) != 0 {
+		t.Fatal("trial survived revision change while SQL stayed identical", err)
+	}
+	measured := inventory{snapshots: []string{"db a"}}
 	if err := measured.locks(files, []lockTrial{trial}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +52,7 @@ func TestLockReview(t *testing.T) {
 		}
 	}
 	files["api/worker.go"][1] = "func claim(){defer slow(); q.ClaimJob(ctx)}"
-	var stale inventory
+	stale := inventory{snapshots: measured.snapshots}
 	if err := stale.locks(files, []lockTrial{trial}); err != nil || len(stale.gaps) != 1 || !strings.Contains(stale.gaps[0], "stale") || len(stale.measurements) > 0 {
 		t.Fatal("stale trial reused")
 	}
