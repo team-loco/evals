@@ -213,7 +213,7 @@ func (t *task) readEvidence(query func(string, ...any) *sql.Row) error {
 	if checksum != digest(data) {
 		return errors.New("cached evidence checksum mismatch")
 	}
-	t.cached, err = validate(string(data), t.unit.sources)
+	t.cached, err = t.unit.validate(string(data))
 	if err == nil && t.role == "challenge" {
 		err = verdict(t.cached)
 	}

@@ -17,6 +17,8 @@ import (
 )
 
 type unit struct {
+	excerpt  int
+	offsets  map[string]int
 	upstream string
 	roles    []assignment
 	name     string
@@ -226,11 +228,11 @@ func (inv *inventory) group(label string, roots map[string]bool, inputs []blob, 
 		if _, err := fmt.Sscan(header, &hash, &kind, &size); err != nil || hash != item.hash || kind != "blob" || size < 0 {
 			return fmt.Errorf("bad git object for %s", name)
 		}
-		if size > maxBytes {
+		if size > 2<<20 {
 			if _, err := io.CopyN(io.Discard, r, size+1); err != nil {
 				return err
 			}
-			inv.gaps = append(inv.gaps, name+" exceeds 128 KiB")
+			inv.gaps = append(inv.gaps, name+" exceeds 2 MiB")
 			continue
 		}
 		data := make([]byte, size+1)

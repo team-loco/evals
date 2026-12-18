@@ -131,7 +131,7 @@ The v1 JSON contains snapshots, groups, exclusions, assignment coverage, gaps, r
 
 Use trusted Git roots with distinct directory names. Directories read **committed HEAD** only. Explicit local files read the working copy. The plan lists revisions, included and excluded paths, gaps, reviewers and the maximum provider calls without fetching research or invoking models. Check the paths before a live run. File filtering is not secret detection. Committed configuration and documentation can contain sensitive data.
 
-The engine groups tracked sources under their nearest recognized manifest, including hidden and nested modules. Groups above 128 KiB split into separate prompts with a cross-group coverage warning. A single oversized file, binary masquerading as text or separate Git submodule is a gap. Symlinks and unsupported file types are excluded and listed. Supply submodule roots separately. Results describe only the analyzed portion of the software.
+The engine groups tracked sources under their nearest recognized manifest, including hidden and nested modules. Groups above 128 KiB split into separate prompts with a cross-group coverage warning. Git text files up to 2 MiB are eligible. The engine keeps the complete source for policy and dependency checks and splits large files into excerpts for local and boundary reviews. Long lines split at UTF-8 boundaries. Citations retain the original path and line. A split leaves an explicit gap for interactions across excerpts. Files over 2 MiB, binary content masquerading as text and separate Git submodules remain gaps. Symlinks and unsupported file types are excluded and listed. Supply submodule roots separately. Results describe only the analyzed portion of the software.
 
 ### Review assignments
 
