@@ -21,6 +21,7 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: npm ci --ignore-scripts
       - run: go build .
+      - run: bash worker/install-test.sh
       - run: bash worker/test.sh
       - run: ./evals -self -plan
       - run: node viewer.test.mjs
