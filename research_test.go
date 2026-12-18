@@ -15,6 +15,10 @@ func (f fixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func TestResearchRefreshInvalidatesOnlyWhenEvidenceChanges(t *testing.T) {
 	o := options{cache: t.TempDir(), ttl: time.Hour}
+	o.store = testLedger(t, o.cache)
+	if err := o.store.begin(nil, 100); err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	tag := "v1"
 	client := &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
@@ -57,7 +61,14 @@ func TestResearchRefreshInvalidatesOnlyWhenEvidenceChanges(t *testing.T) {
 			if !strings.Contains(task.prompt, "new feature") || !strings.Contains(task.prompt, tag) || (task.cached != nil) != wantCached {
 				t.Fatalf("stale context or result in %s", task.role)
 			}
-			if err := saveEntry(o.cache, task.key, []byte(`{"findings":[]}`)); err != nil {
+			if wantCached {
+				continue
+			}
+			token, err := o.store.lease(&task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := o.store.submit(task, token, attempt{}, []finding{}); err != nil {
 				t.Fatal(err)
 			}
 		}

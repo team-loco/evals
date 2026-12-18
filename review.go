@@ -45,11 +45,13 @@ type task struct {
 	unit   *unit
 	key    string
 	prompt string
+	ttl    time.Duration
 	cached []finding
 	target *finding
 }
 
 type options struct {
+	store                       *ledger
 	bin, goal, cache, epoch     string
 	retry, refresh, plan, batch bool
 	limit                       int
@@ -78,20 +80,14 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 			}
 			prompt := a.focus + "\n" + o.goal + format + references + "\nSources:\n" + string(input)
 			key := digest([]byte(strings.Join([]string{"v1", o.epoch, o.bin, a.provider, a.role, prompt}, "\x00")))
+			if u.upstream != "" {
+				key = digest([]byte(key + u.upstream))
+			}
 			t := task{assignment: a, unit: u, prompt: prompt, key: key}
-			if !o.refresh {
-				cached, err := loadEntry(o.cache, key, o.ttl)
-				if err != nil {
+			if !o.refresh && o.store != nil {
+				t.ttl = o.ttl
+				if err := t.readEvidence(o.store.db.QueryRow); err != nil {
 					return nil, err
-				}
-				if cached != nil {
-					t.cached, err = validate(string(cached), u.sources)
-					if err == nil && a.role == "challenge" {
-						err = verdict(t.cached)
-					}
-					if err != nil {
-						return nil, fmt.Errorf("invalid review cache, rerun with -refresh: %w", err)
-					}
 				}
 			}
 			tasks = append(tasks, t)
@@ -143,6 +139,16 @@ func (o options) execute(ctx context.Context, t task) report {
 	}
 	for n := 1; findings == nil; n++ {
 		a := attempt{Provider: t.provider, Role: t.role + " (" + plain(t.unit.name) + ")", Number: n}
+		token, err := o.store.lease(&t)
+		if err != nil {
+			r.Gaps = append(r.Gaps, "cannot lease "+plain(t.unit.name)+": "+plain(err.Error()))
+			return r
+		}
+		if t.cached != nil {
+			findings = t.cached
+			r.reused++
+			break
+		}
 		result, err := a.execute(ctx, o.bin, t.prompt, t.unit.sources)
 		if err == nil && t.target != nil {
 			err = verdict(result)
@@ -151,15 +157,12 @@ func (o options) execute(ctx context.Context, t task) report {
 			a.Error = err.Error()
 		}
 		r.Attempts = append(r.Attempts, a)
+		if saveErr := o.store.submit(t, token, a, result); saveErr != nil {
+			r.Gaps = append(r.Gaps, "cannot accept review: "+plain(saveErr.Error()))
+			return r
+		}
 		if err == nil {
 			findings = result
-			data, err := json.Marshal(review{Findings: result})
-			if err == nil {
-				err = saveEntry(o.cache, t.key, data)
-			}
-			if err != nil {
-				r.Gaps = append(r.Gaps, "cannot save review: "+plain(err.Error()))
-			}
 			break
 		}
 		if !o.retry || n == 2 || ctx.Err() != nil {
@@ -219,6 +222,15 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 	}
 	if calls > o.limit {
 		return fmt.Errorf("plan needs up to %d provider calls, exceeds -max-calls %d", calls, o.limit)
+	}
+	if o.store.run == "" {
+		if err := o.store.begin(r.snapshots, o.limit); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Run ID:", o.store.run)
+	}
+	if err := o.store.register(tasks); err != nil {
+		return err
 	}
 	if deferred > 0 {
 		hint := "Repeat with the same inputs to continue."

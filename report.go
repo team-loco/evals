@@ -25,6 +25,7 @@ type review struct {
 }
 
 type report struct {
+	store            *ledger
 	coverage         []string
 	reused, units    int
 	excluded         []string

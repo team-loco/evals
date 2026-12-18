@@ -38,8 +38,9 @@ func selfReview() (inventory, string, error) {
 		}
 		lines := strings.Split(string(data), "\n")
 		if !strings.HasPrefix(name, "viewer.") {
-			tests[name] = lines
-			if !strings.HasSuffix(name, "_test.go") {
+			if strings.HasSuffix(name, "_test.go") {
+				tests[name] = lines
+			} else {
 				core[name] = lines
 			}
 		}
@@ -54,7 +55,7 @@ func selfReview() (inventory, string, error) {
 		{"codex", "self-evidence", "Trace evidence validation, omissions and coverage accounting from input to report."},
 		{"claude", "self-budget", "Check dispatch, reuse, failure recovery, usage counters and cost attribution."},
 	})
-	inv.contextGroup("evaluator", tests, []assignment{{"codex", "self-tests", "Review the evaluator's own tests for false positives, misleading mocks, missing invariants and disconnected CI checks."}})
+	inv.paired("evaluator", core, tests, []assignment{{"codex", "self-tests", "Review this subset of evaluator tests against implementation. Check false positives, misleading mocks, missing invariants and disconnected CI checks. Other test packets may exist."}})
 	inv.contextGroup("evaluator", viewer, []assignment{{"claude", "self-viewer", "Trace JSON fields through the viewer, including empty and partial reports. Check privacy and assumptions about missing data."}})
 	inv.calibration()
 	return inv, string(goal), nil

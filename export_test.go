@@ -28,13 +28,14 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inp
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	o := options{bin: bin, cache: dir, ttl: time.Hour}
+	o := options{bin: bin, cache: dir, ttl: time.Hour, store: testLedger(t, dir)}
 	u := &unit{name: "sample", sources: map[string][]string{"release": {"contract", "any(checks)", "private source"}}}
 	f := finding{author: "codex", group: u, provider: "codex / architecture", Severity: "P1", File: "release", Line: 2, Quote: "any(checks)", Issue: "False success"}
 	run := func(limit int, previous *document, name string) document {
 		t.Helper()
 		r := report{Findings: []finding{f}}
 		o.limit = limit
+		o.store.run = ""
 		if err := o.challenge(t.Context(), &r, ""); err != nil {
 			t.Fatal(err)
 		}
@@ -88,12 +89,15 @@ printf '%s\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":25,"inp
 	f.author = "claude"
 	o.retry = true
 	o.limit = 3
-	r := report{Attempts: []attempt{{Provider: "claude"}}, Findings: []finding{f, f}}
+	o.store.run = ""
+	other := f
+	other.Issue = "A different claim"
+	r := report{Attempts: []attempt{{Provider: "claude"}}, Findings: []finding{f, f, other}}
 	if err := o.challenge(t.Context(), &r, ""); err != nil {
 		t.Fatal(err)
 	}
 	log, err := os.ReadFile(calls)
-	if err != nil || strings.Count(string(log), " claude exec") != 1 || strings.Count(string(log), " codex exec") != 2 || len(r.Attempts) != 3 || r.Findings[0].check == nil || r.Findings[1].check != nil || len(r.Gaps) == 0 {
+	if err != nil || strings.Count(string(log), " claude exec") != 1 || strings.Count(string(log), " codex exec") != 2 || len(r.Attempts) != 3 || r.Findings[0].check == nil || r.Findings[1].check == nil || r.Findings[2].check != nil || len(r.Gaps) == 0 {
 		t.Fatalf("shared cap or cross-provider retry broken: %v %s %+v", err, log, r)
 	}
 	o.limit = 2

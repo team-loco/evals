@@ -52,3 +52,96 @@ func TestManifestOnlyBoundary(t *testing.T) {
 	}
 	t.Fatal("missing npm comparison")
 }
+
+func TestTransitiveInvalidation(t *testing.T) {
+	keys := func(version string) map[string]string {
+		var inv inventory
+		for _, root := range []string{"core", "fleet", "client", "other"} {
+			text := "fixed"
+			if root == "core" {
+				text = version
+			}
+			inv.units = append(inv.units, &unit{name: root, sources: map[string][]string{root + "/rules.md": {text}}})
+		}
+		config := systemConfig{DependsOn: map[string][]string{"fleet": {"core"}, "client": {"fleet"}, "core": {"fleet"}}}
+		if err := inv.system(config); err != nil {
+			t.Fatal(err)
+		}
+		tasks, err := (options{refresh: true}).tasks(inv, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, task := range tasks {
+			if task.role == "architecture" {
+				out[task.unit.name] = task.key
+			}
+		}
+		return out
+	}
+	before, after := keys("A"), keys("B")
+	if len(before) != 4 || len(after) != 4 {
+		t.Fatal("incomplete plan")
+	}
+	for _, root := range []string{"core", "fleet", "client", "other"} {
+		if (before[root] == after[root]) != (root == "other") {
+			t.Fatalf("incorrect reuse %s", root)
+		}
+	}
+}
+
+func TestDecisionEvidence(t *testing.T) {
+	d := decision{Incumbent: "managed queue", Alternative: "direct dispatch", Requirement: "durable receipt", Experiments: []string{"receipt"}}
+	config := systemConfig{Flows: map[string][]string{"publish": {"api.txt", "worker.txt"}}, Decisions: map[string]decision{"publish": d}}
+	inventoryForFlow := func() inventory {
+		return inventory{units: []*unit{{name: "app", sources: map[string][]string{"api.txt": {"enqueue()"}, "worker.txt": {"ack()"}}}}}
+	}
+	inv := inventoryForFlow()
+	if inv.system(config) == nil {
+		t.Fatal("accepted missing trial")
+	}
+	limit := 5.
+	config.Experiments = []experiment{{Name: "receipt", Protocol: "same payload", Metric: "ms", Max: &limit, Baseline: []float64{10, 11, 12}, Candidate: []float64{1, 2, 3}}, {Name: "billing", Protocol: "outside scope", Metric: "ms", Max: &limit, Baseline: []float64{1, 2, 3}, Candidate: []float64{1, 2, 3}}}
+	keys := func() map[string]string {
+		t.Helper()
+		inv := inventoryForFlow()
+		if err := inv.system(config); err != nil {
+			t.Fatal(err)
+		}
+		tasks, err := (options{refresh: true}).tasks(inv, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, task := range tasks {
+			if task.role == "journey" {
+				out["journey"] = task.key
+			}
+			if task.unit.name != "decision publish" {
+				continue
+			}
+			out[task.provider] = task.key
+			for _, s := range []string{"durable receipt", "enqueue()", "ack()", "same payload", "[10,11,12]", "[1,2,3]"} {
+				if !strings.Contains(task.prompt, s) {
+					t.Errorf("%s missing %s", task.role, s)
+				}
+			}
+			if strings.Contains(task.prompt, "outside scope") {
+				t.Error("unrelated trial included")
+			}
+		}
+		return out
+	}
+	old := keys()
+	limit = 1
+	now := keys()
+	if len(old) != 3 || len(now) != 3 || old["codex"] == now["codex"] || old["claude"] == now["claude"] || old["journey"] != now["journey"] {
+		t.Fatal("threshold change must invalidate both decision reviewers only", old, now)
+	}
+	d.Experiments = nil
+	config.Decisions["publish"] = d
+	inv = inventoryForFlow()
+	if err := inv.system(config); err != nil || len(inv.gaps) != 1 {
+		t.Fatal("unmeasured comparison not flagged", err, inv.gaps)
+	}
+}

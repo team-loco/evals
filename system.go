@@ -13,7 +13,17 @@ import (
 	"strings"
 )
 
+type decision struct {
+	Incumbent   string   `json:"incumbent"`
+	Alternative string   `json:"alternative"`
+	Requirement string   `json:"requirement"`
+	Experiments []string `json:"experiments"`
+}
+
 type systemConfig struct {
+	Decisions   map[string]decision `json:"decisions"`
+	DependsOn   map[string][]string `json:"dependsOn"`
+	LockTrials  []lockTrial         `json:"lockTrials"`
 	Requires    dependencies        `json:"requires"`
 	Outages     map[string][]string `json:"outages"`
 	Loads       []loadModel         `json:"loads"`
@@ -30,8 +40,9 @@ func readSystem(file string) (systemConfig, error) {
 	if err != nil {
 		return config, err
 	}
-	if len(data) > maxBytes || strings.TrimSpace(string(data)) == "null" {
-		return config, fmt.Errorf("expected a system object up to 128 KiB")
+	// Raw measurement series are summarized before dispatch. Each model context remains bounded.
+	if len(data) > 8<<20 || strings.TrimSpace(string(data)) == "null" {
+		return config, fmt.Errorf("expected a system object up to 8 MiB")
 	}
 	return config, json.Unmarshal(data, &config, json.RejectUnknownMembers(true))
 }
@@ -73,9 +84,11 @@ func (inv *inventory) system(config systemConfig) error {
 	modules := map[string]*module{}
 	files := map[string][]string{}
 	owners := map[string]string{}
+	edges := map[string]map[string]bool{}
+	fileOwners := map[string]string{}
 	var topology []string
 	for _, u := range inv.units {
-		if u.coverage {
+		if u.coverage || u.roles != nil {
 			continue
 		}
 		u.roles = append(reviewers(u), specialists(u)...)
@@ -90,6 +103,7 @@ func (inv *inventory) system(config systemConfig) error {
 			}
 			lines := u.sources[name]
 			files[name] = lines
+			fileOwners[name] = root
 			m.files[name] = lines
 			var id string
 			switch path.Base(name) {
@@ -171,6 +185,7 @@ func (inv *inventory) system(config systemConfig) error {
 			if dest == "" || dest == root {
 				continue
 			}
+			link(edges, root, dest)
 			topology = append(topology, fmt.Sprintf("%s -> %s via %s in %s", root, dest, imp, m.imports[imp][0]))
 			var producers []string
 			for name := range modules[dest].files {
@@ -186,6 +201,14 @@ func (inv *inventory) system(config systemConfig) error {
 				inv.gaps = append(inv.gaps, root+" -> "+dest+" via "+imp+" compares manifests only. Declare a journey for runtime call sites.")
 			}
 			inv.boundary(root+" -> "+dest+" via "+imp, files, m.imports[imp], producers)
+		}
+	}
+	if err := declaredEdges(config.DependsOn, modules, edges, &topology); err != nil {
+		return err
+	}
+	for flow := range config.Decisions {
+		if _, ok := config.Flows[flow]; !ok {
+			return fmt.Errorf("decision requires a matching flow %q", flow)
 		}
 	}
 	for _, flow := range slices.Sorted(maps.Keys(config.Flows)) {
@@ -216,6 +239,14 @@ func (inv *inventory) system(config systemConfig) error {
 		inv.contextGroup(flow, selected, []assignment{
 			{"codex", "journey", "Follow this end-to-end journey: " + flow + ". Compare semantics, scope, naming, defaults, web/CLI decisions and API ownership. Explain where independent implementations can diverge and what moving a decision would cost."},
 			{"claude", "resilience", "Trace this journey through partial failures, retries, recovery and growth: " + flow + ". Challenge the need for each component and the cost of swapping it. Distinguish common fate from standalone outages."}})
+		if d, ok := config.Decisions[flow]; ok {
+			if err := inv.decisionReview(flow, selected, d, config.Experiments); err != nil {
+				return err
+			}
+		}
+	}
+	if err := inv.locks(files, config.LockTrials); err != nil {
+		return err
 	}
 	if err := inv.simulate(config); err != nil {
 		return err
@@ -224,6 +255,9 @@ func (inv *inventory) system(config systemConfig) error {
 	inv.contextGroup("whole system", map[string][]string{"@topology": topology}, []assignment{
 		{"codex", "topology", "Question this system as a whole. Look for cycles, bottlenecks, tight coupling and ownership conflicts across modules. Separate static imports, declared requirements and sampled calls. Only declared requirements establish modeled dependency. Never infer runtime outages or absence from this map alone."},
 		{"claude", "alternatives", "Independently challenge architectural assumptions. What could be deleted or made replaceable? Consider operational cost and counterarguments. A static dependency does not prove a runtime dependency."}})
+	if err := inv.impact(modules, edges, fileOwners); err != nil {
+		return err
+	}
 	return inv.experiments(config.Experiments)
 }
 
@@ -283,4 +317,65 @@ func (inv *inventory) boundary(name string, files map[string][]string, consumers
 		}
 		inv.contextGroup(fmt.Sprintf("%s #%d", name, part), packet, []assignment{{"claude", "boundary", "Trace the producer and consumer together. Check contract ownership, duplicated work, inconsistent defaults, error propagation, independent deployment and failure coupling. Treat this as partial package context. Package names do not establish runtime traffic."}})
 	}
+}
+
+// Repeat the shared sources in each packet so each reviewer can see
+// both the implementation and at least one caller or test.
+func (inv *inventory) paired(subject string, core, additional map[string][]string, roles []assignment) {
+	cost := func(name string, lines []string) int { return len(name) + len(strings.Join(lines, "\n")) }
+	base := 0
+	for name, lines := range core {
+		base += cost(name, lines)
+	}
+	packet := maps.Clone(core)
+	size := base
+	for _, name := range slices.Sorted(maps.Keys(additional)) {
+		n := cost(name, additional[name])
+		if size+n > maxBytes && size > base {
+			inv.contextGroup(subject, packet, roles)
+			packet = maps.Clone(core)
+			size = base
+		}
+		packet[name] = additional[name]
+		size += n
+	}
+	inv.contextGroup(subject, packet, roles)
+}
+
+func (inv *inventory) decisionReview(flow string, files map[string][]string, d decision, trials []experiment) error {
+	current, other := strings.TrimSpace(d.Incumbent), strings.TrimSpace(d.Alternative)
+	if current == "" || other == "" || strings.EqualFold(current, other) || strings.TrimSpace(d.Requirement) == "" {
+		return fmt.Errorf("decision %q needs two distinct options and a requirement", flow)
+	}
+	subject := "decision " + flow
+	evidence := maps.Clone(files)
+	evidence["@decision"] = []string{"Incumbent: " + current, "Alternative: " + other, "Required outcome: " + d.Requirement}
+	inv.runtime = append(inv.runtime, subject+" · "+strings.Join(evidence["@decision"], " · "))
+	if len(d.Experiments) == 0 {
+		inv.gaps = append(inv.gaps, subject+" has no comparative measurements. Static review only.")
+	}
+	for _, name := range d.Experiments {
+		key := "@trial/" + name
+		for _, trial := range trials {
+			if trial.Name != name {
+				continue
+			}
+			if evidence[key] != nil {
+				return fmt.Errorf("%s ambiguous trial %q", subject, name)
+			}
+			data, err := json.Marshal(trial)
+			if err != nil {
+				return err
+			}
+			evidence[key] = []string{"Baseline is incumbent, candidate is alternative. Max applies to candidate median.", string(data)}
+		}
+		if evidence[key] == nil {
+			return fmt.Errorf("%s missing trial %q", subject, name)
+		}
+	}
+	inv.contextGroup(subject, evidence, []assignment{
+		{"codex", "incumbent", "Make the strongest case for keeping the current design. Which required guarantees would be lost if it were removed? Trace ownership, state, failure recovery and operational costs through both endpoints. Report only evidenced problems. Treat @decision as assumptions, never proof of behavior."},
+		{"claude", "alternative", "Question whether the incumbent is necessary. Compare the alternative and doing without either under the same requirement. Identify coupling, extra failure points and switching costs from both endpoints. Account for contrary evidence and trial limitations. Never assume feature parity or infer performance from source. Report only grounded issues."},
+	})
+	return nil
 }

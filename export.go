@@ -36,27 +36,29 @@ type totals struct {
 }
 
 type document struct {
-	Coverage    []string  `json:"coverage"`
-	Version     int       `json:"version"`
-	Created     string    `json:"created"`
-	Partial     bool      `json:"partial"`
-	Snapshots   []string  `json:"snapshots"`
-	Groups      int       `json:"groups"`
-	Excluded    []string  `json:"excluded"`
-	Gaps        []string  `json:"gaps"`
-	References  []string  `json:"references"`
-	Topology    []string  `json:"topology"`
-	Experiments []string  `json:"experiments"`
-	Reused      int       `json:"reused"`
-	Findings    []entry   `json:"findings"`
-	Attempts    []attempt `json:"attempts"`
-	Usage       totals    `json:"usage"`
-	Baseline    string    `json:"baseline,omitempty"`
-	Unobserved  []string  `json:"unobserved"`
+	Controls    []assessment `json:"controls,omitempty"`
+	RunID       string       `json:"runId,omitempty"`
+	Coverage    []string     `json:"coverage"`
+	Version     int          `json:"version"`
+	Created     string       `json:"created"`
+	Partial     bool         `json:"partial"`
+	Snapshots   []string     `json:"snapshots"`
+	Groups      int          `json:"groups"`
+	Excluded    []string     `json:"excluded"`
+	Gaps        []string     `json:"gaps"`
+	References  []string     `json:"references"`
+	Topology    []string     `json:"topology"`
+	Experiments []string     `json:"experiments"`
+	Reused      int          `json:"reused"`
+	Findings    []entry      `json:"findings"`
+	Attempts    []attempt    `json:"attempts"`
+	Usage       totals       `json:"usage"`
+	Baseline    string       `json:"baseline,omitempty"`
+	Unobserved  []string     `json:"unobserved"`
 }
 
 func (r report) document(inv inventory, rates map[string]rate) document {
-	d := document{Coverage: r.coverage, Version: 1, Created: time.Now().UTC().Format(time.RFC3339Nano), Partial: len(r.Gaps) > 0, Snapshots: r.snapshots, Groups: r.units, Excluded: r.excluded, Gaps: r.Gaps, References: r.links, Experiments: inv.measurements, Reused: r.reused, Attempts: r.Attempts}
+	d := document{Controls: inv.controls, Coverage: r.coverage, Version: 1, Created: time.Now().UTC().Format(time.RFC3339Nano), Partial: len(r.Gaps) > 0, Snapshots: r.snapshots, Groups: r.units, Excluded: r.excluded, Gaps: r.Gaps, References: r.links, Experiments: inv.measurements, Reused: r.reused, Attempts: r.Attempts}
 	for _, u := range inv.units {
 		if t, ok := u.sources["@topology"]; ok && u.name == "whole system" {
 			d.Topology = t
@@ -137,6 +139,9 @@ func readBaseline(name string) (document, error) {
 
 func (r report) export(inv inventory, rates map[string]rate, name string, previous *document) error {
 	d := r.document(inv, rates)
+	if r.store != nil {
+		d.RunID = r.store.run
+	}
 	if previous != nil {
 		d.compare(*previous)
 	}
@@ -151,7 +156,15 @@ func (r report) export(inv inventory, rates map[string]rate, name string, previo
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+	if r.store != nil {
+		if err := r.store.finish(data, d.Partial); err != nil {
+			return err
+		}
+	}
+	return writeReport(name, data)
+}
+func writeReport(name string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 		return err
 	}
 	file, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
