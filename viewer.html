@@ -152,8 +152,7 @@ function add(parent,tag,text,cls=''){
 }
 const number=n=>n.toLocaleString('en-US')
 function money(n){
- if(n>0&&n<0.000001)return '<$0.000001'
- if(n>0&&n<0.01)return '$'+n.toFixed(6)
+ if(n>0&&n<0.01)return '<$0.01'
  return '$'+n.toFixed(2)
 }
 function evidence(parent,f){
@@ -252,17 +251,17 @@ function usage(parent){
   const models=new Map()
   for(const attempt of attempts){
    for(const [model,m] of Object.entries(attempt.Models)){
-    models.set(model,(models.get(model)||0)+m.totalTokens)
+    models.set(model,(models.get(model)??0n)+BigInt(m.totalTokens))
    }
   }
-  const tokens=[...models.values()].reduce((sum,n)=>sum+n,0)
+  const tokens=[...models.values()].reduce((sum,n)=>sum+n,0n)
   const priced=attempts.filter(a=>a.USD!=null)
   const cost=priced.reduce((sum,a)=>sum+a.USD,0)
   add(panel,'h2',name)
   add(panel,'strong',number(tokens)+' known tokens')
   const subtotal=priced.length?money(cost)+' reported':'Cost unknown'
   add(panel,'small',attempts.length+(attempts.length===1?' attempt · ':' attempts · ')+failures+' failed · '+subtotal)
-  for(const [model,total] of [...models].sort((a,b)=>b[1]-a[1])){
+  for(const [model,total] of [...models].sort((a,b)=>Number(b[1]-a[1]))){
    const line=add(panel,'div','','model')
    add(line,'span',model)
    add(line,'b',number(total))
