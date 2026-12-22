@@ -6,49 +6,121 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>evals · Report viewer</title>
 <style>
-:root{color-scheme:light dark;--bg:#f7f8f8;--surface:#fff;--ink:#152431;--dim:#526372;--line:#dbe1e4;--soft:#eff3f4;--accent:#006c61;--high:#b43414}
-@media(prefers-color-scheme:dark){:root{--bg:#101519;--surface:#171f25;--ink:#e9eef1;--dim:#acbbc8;--line:#33404a;--soft:#222e36;--accent:#6ee5cb;--high:#ffa789}}
-[hidden]{display:none!important}*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
-main,header{width:min(1080px,92vw);margin:auto}
-header,nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-header{padding:18px 0;border-bottom:1px solid var(--line)}
-strong{font-size:22px;letter-spacing:-1px}
-svg{color:var(--accent);vertical-align:-4px;margin-right:7px}
+:root{color-scheme:light dark;--bg:#fff;--ink:#18231f;--dim:#586660;--line:#e3e9e6;--soft:#f6f9f7;--accent:#087650;--high:#b23c22;--warn:#91610c;--mint:#e8f8f0}
+@media(prefers-color-scheme:dark){
+ :root{--bg:#101413;--ink:#eef3f1;--dim:#a3b0aa;--line:#2c3431;--soft:#181e1c;--accent:#69deb2;--high:#ff987c;--warn:#ebbd75;--mint:#153529}
+}
+[hidden],#error:empty{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+main,header{width:min(1112px,92vw);margin:auto}
+header,nav,.row,#heading,#filters,#stats,#facets{display:flex;align-items:center;gap:12px}
+header{height:66px;border-bottom:1px solid var(--line)}
+header strong{font-size:22px;letter-spacing:-.85px}
+svg{color:var(--accent);vertical-align:-4px;margin-right:6px}
 small,.dim{font-size:13px;color:var(--dim)}
-button,input,select{font:inherit;font-size:14px;color:inherit;background:var(--surface);padding:7px 13px;border-radius:7px;border:1px solid var(--line)}
+button,input,select{height:36px;min-width:0;font:inherit;font-size:13px;color:inherit;background:var(--bg);padding:0 12px;border-radius:7px;border:1px solid var(--line)}
 button,select,summary{cursor:pointer}
-button:hover,select:hover{border-color:var(--accent)}
-button[aria-pressed=true],.primary{color:var(--surface);background:var(--ink);border-color:var(--ink)}
+button{font-weight:500}
+button:hover,select:hover,summary:hover{background:var(--soft)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.primary{color:var(--bg);background:var(--ink)}
+.primary:hover{background:var(--accent)}
 header button{margin-left:auto}
-#empty{text-align:center;margin:13vh auto 0;padding:55px 18px;max-width:620px;border:1px dashed var(--dim);background:var(--surface);border-radius:16px}
-h1,h2,p{margin:0 0 10px}
-h1{letter-spacing:-1px;font-size:28px;line-height:1.25}
-h2{font-size:17px;letter-spacing:-.25px}
-#empty p{margin:8px auto 22px;max-width:430px}
-#report{margin:26px 0 60px}
-#stats{display:flex;gap:12px 36px;flex-wrap:wrap;margin:18px 0}
-#stats b{display:block;font-size:21px;font-variant-numeric:tabular-nums}
-nav{border-bottom:1px solid var(--line);margin:20px 0 16px;gap:8px;padding-bottom:12px}
-.row{gap:8px;margin:10px 0}
-input{flex:1;min-width:160px}
-article,section{border:1px solid var(--line);background:var(--surface);border-radius:10px;margin:12px 0;padding:18px 22px}
-dl{display:grid;grid-template-columns:145px 1fr;gap:8px 14px;margin:12px 0 16px}
-dt{font-weight:600}
+#empty{text-align:center;margin:16vh auto 0;padding:56px 20px;max-width:560px;border:1px dashed var(--line);border-radius:14px;background:var(--soft)}
+#empty p{margin:10px auto 22px;max-width:400px}
+#heading{justify-content:space-between;margin:30px 0 18px;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1{font-size:28px;letter-spacing:-.85px;font-weight:610;line-height:1.3}
+h2{font-size:16px;font-weight:600}
+#date{margin-top:5px}
+#stats{gap:30px;font-variant-numeric:tabular-nums}
+#stats small{display:block;font-size:12px}
+#stats b{font-size:16px;font-weight:560}
+nav{border-bottom:1px solid var(--line);gap:26px;overflow:auto}
+nav button,#facets button{background:none;border:none;color:var(--dim);white-space:nowrap}
+nav button{padding:0 0 12px;height:auto;border-radius:0;border-bottom:2px solid transparent;font-size:14px}
+nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+nav button:hover,#facets button:hover{color:var(--ink);background:none}
+#filters{margin:20px 0 12px;gap:8px;flex-wrap:wrap}
+#search{flex:1;min-width:158px}
+select{max-width:26%}
+#facets{gap:4px;flex-wrap:wrap}
+#filters+.row{flex-wrap:wrap;margin:10px 0 14px;gap:4px;justify-content:space-between}
+#filters[hidden]+.row{display:none}
+#facets button{padding:0 10px;height:31px;font-variant-numeric:tabular-nums}
+#facets button[aria-pressed=true]{background:var(--mint);color:var(--accent)}
+#facets span{margin-left:6px}
+#content{margin-bottom:56px}
+article{border-bottom:1px solid var(--line)}
+article:first-child{border-top:1px solid var(--line)}
+summary{list-style:none;display:grid;align-items:start;grid-template-columns:70px 1fr 116px 16px;column-gap:14px;padding:16px 8px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"";width:6px;height:6px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:6px 0 0 3px}
+details[open] summary:after{transform:rotate(225deg);margin-top:9px}
+summary b{font:600 13px/22px system-ui,sans-serif;white-space:nowrap}
+.headline{font-weight:500;font-size:15px;line-height:1.48;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+details[open] .headline{display:block}
+.context{display:block;margin-top:5px;font-size:12px}
+.verdict{font-size:13px;line-height:22px;color:var(--dim);font-weight:500}
+.verdict:before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:currentColor;vertical-align:1px}
+.SUPPORTED{color:var(--accent)}
+.UNCERTAIN{color:var(--warn)}
+.high,#error,.DISPUTED{color:var(--high)}
+.body{margin:0 12px 22px 92px;max-width:800px}
+.body p{white-space:pre-line;line-height:1.65}
+.body h2{margin:20px 0 6px}
+code,pre{font:12px/1.6 ui-monospace,monospace;white-space:pre-wrap}
+code{display:block;color:var(--dim);margin-top:14px}
+pre{background:var(--soft);padding:12px 14px;border-radius:6px;margin:5px 0}
+dl{display:grid;grid-template-columns:150px 1fr;gap:8px 14px;margin:16px 0}
+dt{font-weight:550}
 dd{margin:0}
-article .row{margin:0 0 10px}
-code,pre{font:13px/1.55 ui-monospace,monospace;white-space:pre-wrap}
-pre{background:var(--soft);padding:10px 14px;border-radius:6px;margin:6px 0}
-summary{color:var(--accent);font-weight:600;font-size:14px}
-details{margin-top:12px}
-details p{margin-top:8px}
-.high,#error{color:var(--high)}
-#error:empty{display:none}
-#error{margin:15px 0}
+#content>p,#error{margin:14px 0}
+section{margin:18px 0}
+.fold{border-bottom:1px solid var(--line)}
+.fold summary{display:flex;justify-content:space-between;font-weight:550;padding:13px 2px}
+.fold p{padding:9px 0;color:var(--dim)}
+.providers{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}
+.providers section{flex:1 1 230px;background:var(--soft);border-radius:9px;padding:14px 18px;margin:0}
+.providers strong{display:block;font-size:20px;letter-spacing:-.45px;margin:4px 0}
+.providers small,.model{font-variant-numeric:tabular-nums}
+.model{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding-top:8px}
+.model b{font-weight:550}
+.providers h2{text-transform:capitalize}
+.scroll td:first-child{white-space:normal;min-width:180px;max-width:260px}
+.scroll td:not(:first-child),.scroll th:not(:first-child){text-align:right}
+.scroll th{font-weight:550;color:var(--dim);background:var(--soft);position:sticky;top:0}
+.scroll{max-height:65vh}
+.quiet{padding:40px 16px;text-align:center;color:var(--dim)}
+#reset{color:var(--accent);border:none}
+#reset:hover{text-decoration:underline}
+
 .scroll{overflow:auto}
 table{font-size:13px;text-align:left;width:100%;white-space:nowrap;border-collapse:collapse}
 td,th{padding:9px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-@media(max-width:600px){dl{display:block}dd{margin-bottom:10px}header{gap:8px}header small{display:none}article,section{padding:14px}nav{gap:5px}nav button{padding:6px 9px}#stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}h1{font-size:23px}input{flex-basis:100%}}
+@media(max-width:740px){
+ header{height:54px}
+ header small{display:none}
+ #heading{margin:18px 0}
+ h1{font-size:23px}
+ #stats{width:100%;justify-content:space-between;gap:6px}
+ #stats b{font-size:14px}
+ nav{gap:14px}
+ nav button{font-size:13px;padding-bottom:8px}
+ #filters{margin:14px 0 10px}
+ #search{flex-basis:100%}
+ select{flex:1;max-width:100%}
+ #facets{gap:2px;max-width:100%}
+ #facets button{font-size:12px;padding:0 6px}
+ #facets span{margin-left:3px}
+ summary{grid-template-columns:1fr auto 14px;gap:6px 12px;padding:12px 2px}
+ summary .copy{grid-area:2/1/3/-1}
+ .headline{-webkit-line-clamp:3;font-size:14px}
+ .body{margin:0 2px 18px}
+ dl{display:block}
+ dd{margin-bottom:10px}
+}
 </style>
 </head>
 <body>
@@ -58,10 +130,13 @@ td,th{padding:9px 12px;border-bottom:1px solid var(--line);font-variant-numeric:
 <p id="error" role="alert"></p>
 <div id="empty"><h1>Open an evaluation</h1><p class="dim">Drop a JSON report here or choose a file to review findings, coverage and model usage. Your file stays in this browser.</p><button class="primary" id="choose">Choose JSON file</button></div>
 <div id="report" hidden>
-<h1 id="title"></h1><div id="date" class="dim"></div>
+<div id="heading">
+<div><h1 id="title"></h1><div id="date" class="dim"></div></div>
 <div id="stats"></div>
+</div>
 <nav aria-label="Report sections"></nav>
-<div id="filters" class="row"><input type="search" placeholder="Search findings, files or reviewers" aria-label="Search" id="search"><select id="severity" aria-label="Severity"><option value="">All priorities</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select><select id="status" aria-label="Challenge"><option value="">All verdicts</option><option>Supported</option><option>Disputed</option><option>Uncertain</option><option>Unchecked</option></select></div>
+<div id="filters" class="row"><input type="search" placeholder="Search findings, files or reviewers" aria-label="Search" id="search"><select id="severity" aria-label="Severity"><option value="">All priorities</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select><select id="area" aria-label="Review group"></select></div>
+<div class="row"><div id="facets" role="group" aria-label="Independent verdict"></div><button id="reset" hidden>Clear filters</button></div>
 <div id="content"></div>
 </div>
 </main>
@@ -76,61 +151,127 @@ function add(parent,tag,text,cls=''){
  return el
 }
 const number=n=>n.toLocaleString('en-US')
-const money=n=>'$'+n.toFixed(6)
+function money(n){
+ if(n>0&&n<0.01)return '<$0.01'
+ return '$'+n.toFixed(2)
+}
 function evidence(parent,f){
  add(parent,'code',f.file+':'+f.line)
  add(parent,'pre',f.quote)
 }
 function list(parent,title,values){
  if(!values.length)return
- const section=add(parent,'section','')
- add(section,'h2',title+' · '+values.length)
+ const section=add(parent,'details','','fold')
+ section.open=values.length<6
+ add(section,'summary',title+' · '+values.length)
  for(const v of values)add(section,'p',v)
 }
 const behaviorTab='Product behavior'
 const behaviorFields={promise:'User expectation',counterexample:'What goes wrong',tradeoff:'Tradeoff',decision:'Decision'}
+const verdicts=['Supported','Uncertain','Disputed','Unchecked']
+const group=f=>f.group||''
+function verdict(f){
+ const word=f.challenge?.issue.split(' ')[0]
+ return verdicts.find(v=>v.toUpperCase()===word)||'Unchecked'
+}
+function finding(parent,f){
+ const card=add(add(parent,'article',''),'details','')
+ const row=add(card,'summary','')
+ const rating=f.originalSeverity?f.originalSeverity+' → '+f.severity:f.severity
+ add(row,'b',rating,(f.originalSeverity||f.severity)<'P2'?'high':'')
+ const copy=add(row,'span','','copy')
+ const issue=f.issue.trim()
+ const headline=issue.split(/(?<=[.!?])\s+|\n/,1)[0]
+ add(copy,'span',headline,'headline')
+ add(copy,'small',[group(f),f.file+':'+f.line,f.comparison].filter(Boolean).join(' · '),'context')
+ const state=verdict(f)
+ add(row,'span',state,'verdict '+state.toUpperCase())
+ const body=add(card,'div','','body')
+ const rest=issue.slice(headline.length).trim()
+ if(rest)add(body,'p',rest)
+ if(f.behavior){
+  const dl=add(body,'dl','')
+  for(const [key,label] of Object.entries(behaviorFields)){
+   add(dl,'dt',label)
+   add(dl,'dd',f.behavior[key])
+  }
+ }
+ add(body,'h2','Evidence · '+f.reviewer)
+ evidence(body,f)
+ if(f.evidenceGroup)add(body,'p',f.evidenceGroup,'dim')
+ if(f.challenge){
+  add(body,'h2','Independent review · '+f.challenge.reviewer)
+  add(body,'p',f.challenge.issue.replace(/^(SUPPORTED|DISPUTED|UNCERTAIN) /,''))
+  evidence(body,f.challenge)
+ }else add(body,'p',f.challengeFailed?'Independent review failed':'No independent verdict','dim')
+}
+let selected=''
 function findings(parent){
  const term=$('#search').value.toLowerCase().trim()
  const priority=$('#severity').value
- const verdict=$('#status').value.toUpperCase()
- let count=0
- for(const f of data.findings){
- if(tab===behaviorTab&&!f.behavior)continue
- const state=f.challenge?.issue.split(' ')[0]||'UNCHECKED'
- const priorities=[f.severity,f.originalSeverity]
- if(priority&&!priorities.includes(priority))continue
- if(verdict&&verdict!==state)continue
- if(term&&!JSON.stringify(f).toLowerCase().includes(term))continue
- count++
- const card=add(parent,'article','')
- const row=add(card,'div','','row')
- const rating=f.originalSeverity?f.originalSeverity+' → '+f.severity:f.severity
- add(row,'b',rating,priorities.some(v=>v<'P2')?'high':'')
- const reviewer=f.behavior?f.reviewer.replace(' / product-behavior',''):f.reviewer
- add(row,'small',[reviewer,f.group,f.comparison].filter(Boolean).join(' · '))
- add(card,'p',f.issue)
- if(f.behavior){
- const details=add(card,'dl','')
- for(const [key,label] of Object.entries(behaviorFields)){
- add(details,'dt',label)
- add(details,'dd',f.behavior[key])
+ const area=$('#area').value
+ const matches=data.findings.filter(f=>{
+  if(tab===behaviorTab&&!f.behavior)return false
+  if(priority&&priority!==f.severity&&priority!==f.originalSeverity)return false
+  if(area&&area!==group(f))return false
+  return !term||JSON.stringify(f).toLowerCase().includes(term)
+ })
+ const facets=$('#facets')
+ for(const name of ['',...verdicts]){
+  const count=name?matches.filter(f=>verdict(f)===name).length:matches.length
+  let button=facets.querySelector('[data-state="'+name+'"]')
+  if(!button){
+   button=add(facets,'button',name||'All')
+   button.dataset.state=name
+   add(button,'span','')
+   button.onclick=()=>{selected=name;render()}
+  }
+  button.hidden=!!name&&!count&&selected!==name
+  button.querySelector('span').textContent=count
+  button.setAttribute('aria-pressed',selected===name)
  }
+ const reset=$('#reset')
+ reset.hidden=!term&&!priority&&!area&&!selected
+ reset.onclick=()=>{
+  for(const el of document.querySelectorAll('#filters>*'))el.value=''
+  selected=''
+  render()
+  $('#search').focus()
  }
- evidence(card,f)
- if(f.challenge){
- const more=add(card,'details','')
- more.open=state!=='SUPPORTED'
- add(more,'summary',state.charAt(0)+state.slice(1).toLowerCase()+' · '+f.challenge.reviewer)
- add(more,'p',f.challenge.issue.slice(state.length+1))
- evidence(more,f.challenge)
- }else add(card,'small','No independent verdict')
- }
- if(!count)add(parent,'p',data.findings.length?'No matching findings.':'No findings returned. Check coverage before drawing conclusions.')
+ const visible=matches.filter(f=>!selected||verdict(f)===selected)
+ for(const f of visible)finding(parent,f)
+ if(!visible.length)add(parent,'p',data.findings.length?'No matching findings.':'No findings returned. Check coverage before drawing conclusions.')
 }
 function usage(parent){
  const u=data.usage
- add(parent,'p',u.unknown+' attempts missing token counts. Provider costs cover '+u.reportedAttempts+' of '+data.attempts.length+' attempts. Estimates cover '+u.estimatedRows+' of '+u.modelRows+' model rows.')
- add(parent,'p','Rate estimate '+(u.estimatedRows?money(u.estimatedUSD):'unavailable')+'. Estimates and reported amounts overlap. Actual charges are unknown.','dim')
+ const providers=add(parent,'div','','providers')
+ for(const [name,attempts] of Map.groupBy(data.attempts,a=>a.Provider)){
+  const panel=add(providers,'section','')
+  const failures=attempts.filter(a=>a.Error).length
+  const models=new Map()
+  for(const attempt of attempts){
+   for(const [model,m] of Object.entries(attempt.Models)){
+    models.set(model,(models.get(model)??0n)+BigInt(m.totalTokens))
+   }
+  }
+  const tokens=[...models.values()].reduce((sum,n)=>sum+n,0n)
+  const priced=attempts.filter(a=>a.USD!=null)
+  const cost=priced.reduce((sum,a)=>sum+a.USD,0)
+  add(panel,'h2',name)
+  add(panel,'strong',number(tokens)+' known tokens')
+  const subtotal=priced.length?money(cost)+' reported':'Cost unknown'
+  add(panel,'small',attempts.length+(attempts.length===1?' attempt · ':' attempts · ')+failures+' failed · '+subtotal)
+  for(const [model,total] of [...models].sort((a,b)=>Number(b[1]-a[1]))){
+   const line=add(panel,'div','','model')
+   add(line,'span',model)
+   add(line,'b',number(total))
+  }
+ }
+ add(parent,'p','Provider costs cover '+u.reportedAttempts+' of '+data.attempts.length+' attempts. '+u.unknown+' attempts missing token counts.')
+ if(u.estimatedRows)add(parent,'p','Rate estimate '+money(u.estimatedUSD)+' for '+u.estimatedRows+' of '+u.modelRows+' model rows. Estimates and reported amounts overlap.','dim')
+ add(parent,'p','Usage can include several models per call. Reported costs may differ from subscription charges.','dim')
+ const errors=data.attempts.filter(a=>a.Error).map(a=>a.Role+' · '+a.Error)
+ list(parent,'Failed attempts',errors)
  const table=add(add(parent,'div','','scroll'),'table','')
  const header=add(table,'tr','')
  for(const title of ['Reviewer','Try','Model','Input','Read','Write','Output','Total','Attempt USD'])add(header,'th',title)
@@ -142,28 +283,37 @@ function usage(parent){
  const cost=a.USD==null?'Unknown':money(a.USD)
  for(const value of [a.Provider+' / '+a.Role,a.Number,model,m.inputTokens,m.cachedReadTokens,m.cachedWriteTokens,m.outputTokens,m.totalTokens,i===0?cost:''])add(row,'td',value??'—')
  }
- if(a.Error)add(parent,'p',a.Role+' · '+a.Error,'high')
+
  }
 }
 function render(){
  const box=$('#content')
  box.replaceChildren()
+ box.className=''
  const showFindings=tab==='Findings'||tab===behaviorTab
  $('#filters').hidden=!showFindings
+ $('#facets').hidden=!showFindings
+ $('#reset').hidden=!showFindings
  for(const button of document.querySelectorAll('nav button'))button.setAttribute('aria-pressed',button.textContent===tab)
  if(showFindings)findings(box)
  if(tab==='Coverage'){
- add(box,'p',data.groups+' groups · '+data.reused+' reviews reused · '+data.excluded.length+' paths excluded')
+ add(box,'p',data.excluded.length+' paths excluded','dim')
+ const feedback=(data.coverage||[]).filter(v=>/^(feedback|failed attempts|priority reduced|related citations) · /.test(v))
+ list(box,'Review feedback',feedback)
  list(box,'Coverage gaps',data.gaps)
  list(box,'Snapshots',data.snapshots)
  list(box,'System map',data.topology)
  list(box,'Experiment results',data.experiments)
  list(box,'Research sources',data.references)
- list(box,'Review assignments',data.coverage||[])
+ list(box,'Review assignments',(data.coverage||[]).filter(v=>!feedback.includes(v)))
  list(box,'Excluded paths',data.excluded)
  }
  if(tab==='History'){
- add(box,'p',data.baseline?'Compared with '+data.baseline+'. Matches use the same reviewer, path and quoted text. A missing observation does not establish a fix.':'Supply -baseline with an earlier JSON report when running evals to compare observations.')
+ if(!data.baseline){
+  box.className='quiet'
+  add(box,'h2','No comparison available')
+ }
+ add(box,'p',data.baseline?'Compared with '+data.baseline+'. Matches use the same reviewer, path and quoted text. A missing observation does not establish a fix.':'Run evals with -baseline and the path to a previous JSON report to compare findings.')
  list(box,'New anchors',data.findings.filter(f=>f.comparison==='New anchor').map(f=>f.file+' · '+f.issue))
  list(box,'Previously seen anchors',data.findings.filter(f=>f.comparison==='Seen before').map(f=>f.file+' · '+f.issue))
  list(box,'No longer observed',data.unobserved)
@@ -172,8 +322,8 @@ function render(){
 }
 function valid(d){
  const analysis=b=>b===undefined||(b&&Object.keys(behaviorFields).every(k=>typeof b[k]==='string'&&b[k].trim()))
- const obs=f=>f&&analysis(f.behavior)&&typeof f.file==='string'&&(f.originalSeverity===undefined||/^P[0-3]$/.test(f.originalSeverity))&&typeof f.issue==='string'&&typeof f.quote==='string'&&typeof f.reviewer==='string'&&Number.isInteger(f.line)&&/^P[0-3]$/.test(f.severity)
- return (d?.coverage===undefined||Array.isArray(d.coverage))&&d?.version===1&&typeof d.created==='string'&&typeof d.partial==='boolean'&&['findings','attempts','snapshots','gaps','experiments','references','topology','excluded','unobserved'].every(k=>Array.isArray(d[k]))&&d.findings.every(f=>obs(f)&&(!f.challenge||obs(f.challenge)))&&d.attempts.every(a=>a&&a.Models&&typeof a.Models==='object'&&Object.values(a.Models).every(t=>t&&typeof t==='object')&&(a.USD==null||Number.isFinite(a.USD)))&&['tokens','reportedAttempts','reportedUSD','estimatedUSD','unknown','modelRows','estimatedRows'].every(k=>Number.isFinite(d.usage?.[k]))
+ const obs=f=>f&&(f.group===undefined||typeof f.group==='string')&&analysis(f.behavior)&&typeof f.file==='string'&&(f.originalSeverity===undefined||/^P[0-3]$/.test(f.originalSeverity))&&typeof f.issue==='string'&&typeof f.quote==='string'&&typeof f.reviewer==='string'&&Number.isInteger(f.line)&&/^P[0-3]$/.test(f.severity)
+ return (d?.coverage===undefined||Array.isArray(d.coverage))&&d?.version===1&&typeof d.created==='string'&&typeof d.partial==='boolean'&&['findings','attempts','snapshots','gaps','experiments','references','topology','excluded','unobserved'].every(k=>Array.isArray(d[k]))&&d.findings.every(f=>obs(f)&&(!f.challenge||obs(f.challenge)))&&d.attempts.every(a=>a&&a.Models&&typeof a.Models==='object'&&Object.values(a.Models).every(t=>t&&typeof t==='object'&&Number.isSafeInteger(t.totalTokens)&&t.totalTokens>=0)&&(a.USD==null||Number.isFinite(a.USD)))&&['tokens','reportedAttempts','reportedUSD','estimatedUSD','unknown','modelRows','estimatedRows'].every(k=>Number.isFinite(d.usage?.[k]))
 }
 async function load(file){
  const id=++serial
@@ -186,17 +336,22 @@ async function load(file){
  $('#empty').hidden=true
  $('#report').hidden=false
  $('#open').hidden=false
- $('#title').textContent=file.name
- $('#date').textContent=new Date(d.created).toLocaleString()+' · '+d.groups+' groups · '+d.reused+' reviews reused'
+ $('#title').textContent=file.name.replace(/\.json$/i,'')
+ $('#date').textContent=new Date(d.created).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})+' · '+d.groups+' groups · '+d.reused+' reviews reused'
  const stats=$('#stats')
  stats.replaceChildren()
  const u=d.usage
- for(const [label,value] of [['Findings',d.findings.length],['Coverage',d.partial?'Partial · '+d.gaps.length+' gaps':'Scheduled work complete'],['Known tokens',number(u.tokens)],['Reported subtotal',u.reportedAttempts?money(u.reportedUSD):'Unknown']]){
+ for(const [label,value] of [['Coverage',d.partial?'Partial · '+d.gaps.length+' gaps':'Complete'],['Tokens',number(u.tokens)],['Reported subtotal',u.reportedAttempts?money(u.reportedUSD):'Unknown']]){
  const block=add(stats,'div','')
  add(block,'small',label)
  add(block,'b',value,label==='Coverage'&&d.partial?'high':'')
  }
- for(const el of document.querySelectorAll('#filters>*'))el.value=''
+ selected=''
+ const area=$('#area')
+ area.replaceChildren(new Option('All groups',''))
+ for(const name of [...new Set(d.findings.map(group))].sort())if(name)area.add(new Option(name,name))
+ $('#search').value=''
+ $('#severity').value=''
  const nav=$('nav')
  nav.replaceChildren()
  const sections=['Findings']
