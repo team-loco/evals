@@ -56,7 +56,7 @@ printf '%s\\n' '${JSON.stringify(update)}' '{"result":{"stopReason":"end_turn","
   writeFileSync(config,JSON.stringify({flows:{release:['testdata/broken.txt','go.mod']},reviewFlow:'release',productQuestions:{release:'Should one passing check publish?'}}))
   const behaviorClaim={...findings[0],line:1,quote:'requires every required check',issue:'A partial pass can publish.',behavior:{promise:'All checks pass',counterexample:'One of two passes',tradeoff:'Optional checks can block release',decision:'Identify required checks'}}
   const event=f=>JSON.stringify({params:{update:{sessionUpdate:'agent_message_chunk',content:{text:JSON.stringify({findings:[f]})}}}})
-  const verdict=event({...findings[0],line:4,quote:'publish_success()',issue:'SUPPORTED A partial pass publishes.'})
+  const verdict=event({...findings[0],severity:'P2',line:4,quote:'publish_success()',issue:'SUPPORTED A partial pass publishes.'})
   writeFileSync(adapter,`#!/bin/sh
 prompt=$(cat)
 case "$prompt" in
@@ -84,6 +84,12 @@ printf '%s\\n' '{"result":{"stopReason":"end_turn","usage":{"totalTokens":20,"in
   const behavior=page.getByRole('button',{name:'Product behavior'})
   await behavior.click()
   assert.equal(await page.locator('article').count(),1)
+  assert.equal(claim.originalSeverity,'P1')
+  assert.equal(claim.severity,'P2')
+  for(const rating of ['P1','P2']){
+    await page.getByLabel('Severity').selectOption(rating)
+    await page.getByText('P1 → P2',{exact:true}).waitFor()
+  }
   for(const part of Object.values(claim.behavior))await page.getByText(part,{exact:true}).waitFor()
   await page.getByLabel('Severity').selectOption('P0')
   await page.getByText('No matching findings.').waitFor()

@@ -97,12 +97,15 @@ function findings(parent){
  for(const f of data.findings){
  if(tab===behaviorTab&&!f.behavior)continue
  const state=f.challenge?.issue.split(' ')[0]||'UNCHECKED'
- if(priority&&priority!==f.severity||verdict&&verdict!==state)continue
+ const priorities=[f.severity,f.originalSeverity]
+ if(priority&&!priorities.includes(priority))continue
+ if(verdict&&verdict!==state)continue
  if(term&&!JSON.stringify(f).toLowerCase().includes(term))continue
  count++
  const card=add(parent,'article','')
  const row=add(card,'div','','row')
- add(row,'b',f.severity,f.severity<'P2'?'high':'')
+ const rating=f.originalSeverity?f.originalSeverity+' → '+f.severity:f.severity
+ add(row,'b',rating,priorities.some(v=>v<'P2')?'high':'')
  const reviewer=f.behavior?f.reviewer.replace(' / product-behavior',''):f.reviewer
  add(row,'small',[reviewer,f.group,f.comparison].filter(Boolean).join(' · '))
  add(card,'p',f.issue)
@@ -169,7 +172,7 @@ function render(){
 }
 function valid(d){
  const analysis=b=>b===undefined||(b&&Object.keys(behaviorFields).every(k=>typeof b[k]==='string'&&b[k].trim()))
- const obs=f=>f&&analysis(f.behavior)&&typeof f.file==='string'&&typeof f.issue==='string'&&typeof f.quote==='string'&&typeof f.reviewer==='string'&&Number.isInteger(f.line)&&/^P[0-3]$/.test(f.severity)
+ const obs=f=>f&&analysis(f.behavior)&&typeof f.file==='string'&&(f.originalSeverity===undefined||/^P[0-3]$/.test(f.originalSeverity))&&typeof f.issue==='string'&&typeof f.quote==='string'&&typeof f.reviewer==='string'&&Number.isInteger(f.line)&&/^P[0-3]$/.test(f.severity)
  return (d?.coverage===undefined||Array.isArray(d.coverage))&&d?.version===1&&typeof d.created==='string'&&typeof d.partial==='boolean'&&['findings','attempts','snapshots','gaps','experiments','references','topology','excluded','unobserved'].every(k=>Array.isArray(d[k]))&&d.findings.every(f=>obs(f)&&(!f.challenge||obs(f.challenge)))&&d.attempts.every(a=>a&&a.Models&&typeof a.Models==='object'&&Object.values(a.Models).every(t=>t&&typeof t==='object')&&(a.USD==null||Number.isFinite(a.USD)))&&['tokens','reportedAttempts','reportedUSD','estimatedUSD','unknown','modelRows','estimatedRows'].every(k=>Number.isFinite(d.usage?.[k]))
 }
 async function load(file){
