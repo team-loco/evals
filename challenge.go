@@ -67,6 +67,7 @@ Claim: ` + string(claim)
 	}
 	for duplicate, original := range duplicates {
 		duplicate.check = original.check
+		duplicate.challengeFailed = original.challengeFailed
 	}
 	r.reconcile()
 	return nil

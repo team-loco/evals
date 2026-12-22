@@ -11,7 +11,10 @@ import (
 
 // Historical reports select fixed instructions. Never put previous model text,
 // repository names, or findings in another assignment's context.
-type feedback map[string]map[string]bool
+type feedback struct {
+	signals map[string]map[string]bool
+	retry   map[string]bool
+}
 
 const formatHint = "Output a bare JSON object. Escape quotes and newlines inside strings. No Markdown fences, preamble, commentary or additional fields."
 
@@ -22,12 +25,16 @@ var coaching = map[string]string{
 	"control": "Evaluate every input combination against the stated contract before deciding which examples violate it. Verify both positive and negative cases.",
 }
 
-func (h feedback) learn(d document) {
+func (h *feedback) learn(d document) {
+	if h.signals == nil {
+		h.signals = map[string]map[string]bool{}
+		h.retry = map[string]bool{}
+	}
 	mark := func(key, signal string) {
-		if h[key] == nil {
-			h[key] = map[string]bool{}
+		if h.signals[key] == nil {
+			h.signals[key] = map[string]bool{}
 		}
-		h[key][signal] = true
+		h.signals[key][signal] = true
 	}
 	for _, a := range d.Attempts {
 		if a.Error == "invalid findings JSON" {
@@ -41,12 +48,12 @@ func (h feedback) learn(d document) {
 			mark(provider+" / "+calibrationRole, "control")
 		}
 	}
-	failedChecks := map[string]bool{}
+	// Ledger reports arrive newest first. Only the current outcome
+	// decides reuse. Older misses still inform the review instructions.
 	for _, line := range d.Coverage {
-		for _, provider := range []string{"codex", "claude"} {
-			if group, ok := strings.CutPrefix(line, "incomplete · "+provider+" / challenge · "); ok {
-				failedChecks[group] = true
-			}
+		provider, _, ok := strings.Cut(line, " controls:")
+		if _, known := h.retry[provider]; ok && !known {
+			h.retry[provider] = slices.Contains(d.Gaps, line)
 		}
 	}
 	seen := map[string]string{}
@@ -55,7 +62,7 @@ func (h feedback) learn(d document) {
 			continue
 		}
 		key := strings.TrimSuffix(f.Reviewer, " (reused)")
-		if f.Challenge == nil && !failedChecks[plain(f.Group)] {
+		if f.Challenge == nil && !f.ChallengeFailed {
 			continue
 		}
 		if f.Challenge == nil || !strings.HasPrefix(f.Challenge.Issue, "SUPPORTED ") {
@@ -77,38 +84,41 @@ func (h feedback) learn(d document) {
 // a fresh cache without copying the old ledger or replaying provider calls.
 func (l *ledger) feedback(previous *document) (feedback, error) {
 	h := feedback{}
-	if previous != nil {
-		h.learn(*previous)
-	}
 	if l == nil {
+		if previous != nil {
+			h.learn(*previous)
+		}
 		return h, nil
 	}
 	rows, err := l.db.Query("SELECT report,checksum FROM runs WHERE report IS NOT NULL ORDER BY rowid DESC LIMIT 24")
 	if err != nil {
-		return nil, err
+		return h, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var data []byte
 		var checksum string
 		if err := rows.Scan(&data, &checksum); err != nil {
-			return nil, err
+			return h, err
 		}
 		if digest(data) != checksum {
-			return nil, errors.New("feedback report checksum mismatch")
+			return h, errors.New("feedback report checksum mismatch")
 		}
 		var d document
 		if err := json.Unmarshal(data, &d); err != nil {
-			return nil, err
+			return h, err
 		}
 		h.learn(d)
+	}
+	if previous != nil {
+		h.learn(*previous)
 	}
 	return h, rows.Err()
 }
 
 func (h feedback) apply(a assignment) (string, string) {
 	key := a.provider + " / " + a.role
-	signals := slices.Sorted(maps.Keys(h[key]))
+	signals := slices.Sorted(maps.Keys(h.signals[key]))
 	var prompt string
 	for _, s := range signals {
 		prompt += "\n" + coaching[s]

@@ -53,7 +53,6 @@ type task struct {
 }
 
 type options struct {
-	failedControls              map[string]bool
 	history                     feedback
 	store                       *ledger
 	bin, goal, cache, epoch     string
@@ -96,13 +95,13 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 				key = digest([]byte(key + u.upstream))
 			}
 			t := task{adaptation: note, assignment: a, unit: u, prompt: prompt, key: key}
-			retryControl := a.role == calibrationRole && o.failedControls[a.provider]
+			retryControl := a.role == calibrationRole && o.history.retry[a.provider]
 			if u.name == "release controls" && a.role == "challenge" {
 				author := "codex"
 				if a.provider == "codex" {
 					author = "claude"
 				}
-				retryControl = o.failedControls[author]
+				retryControl = o.history.retry[author]
 			}
 			if !o.refresh && !retryControl && o.store != nil {
 				t.ttl = o.ttl
@@ -290,6 +289,9 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 		state := "reviewed"
 		if len(res.Gaps) > 0 {
 			state = "incomplete"
+			if t.target != nil {
+				t.target.challengeFailed = true
+			}
 		} else if res.reused > 0 {
 			state = "reused"
 		}

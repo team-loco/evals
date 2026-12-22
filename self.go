@@ -60,6 +60,8 @@ func selfReview() (inventory, string, error) {
 		fingerprint.WriteString(name + " " + digest(data) + "\n")
 	}
 	inv.snapshots = []string{"embedded evaluator " + digest([]byte(fingerprint.String()))}
+	// Reserve challenge capacity for calibration before open-ended findings.
+	inv.calibration()
 	for _, packet := range []map[string][]string{execution, system} {
 		inv.contextGroup("evaluator", packet, []assignment{
 			{"codex", "self-evidence", "Trace evidence validation, omissions and coverage accounting from input to report in this subset of the evaluator."},
@@ -68,7 +70,6 @@ func selfReview() (inventory, string, error) {
 		})
 	}
 	inv.contextGroup("evaluator", viewer, []assignment{{"claude", "self-viewer", "Trace JSON fields through the viewer, including empty and partial reports. Check privacy and assumptions about missing data."}})
-	inv.calibration()
 	return inv, string(goal), nil
 }
 

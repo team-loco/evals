@@ -235,14 +235,6 @@ func run(ctx context.Context) (runErr error) {
 	if opts.store != nil {
 		defer func() { runErr = errors.Join(runErr, opts.store.db.Close()) }()
 	}
-	if *self && previous != nil {
-		opts.failedControls = map[string]bool{}
-		for _, gap := range previous.Gaps {
-			if provider, _, ok := strings.Cut(gap, " controls:"); ok {
-				opts.failedControls[provider] = true
-			}
-		}
-	}
 	opts.history, err = opts.store.feedback(previous)
 	if err != nil {
 		return err

@@ -17,6 +17,7 @@ type finding struct {
 	provider, author string
 	group            *unit
 	check            *finding
+	challengeFailed  bool
 	Severity         string `json:"severity"`
 	File             string `json:"file"`
 	Line             int    `json:"line"`

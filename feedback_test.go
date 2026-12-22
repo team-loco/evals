@@ -83,13 +83,41 @@ func TestStrictJSONEnvelope(t *testing.T) {
 }
 
 func TestFailedVersusDeferredChallenges(t *testing.T) {
-	d := document{Coverage: []string{"incomplete · claude / challenge · flow", "pending · claude / challenge · other"}}
-	for _, pair := range [][2]string{{"flow", "a"}, {"flow", "b"}, {"other", "c"}} {
-		d.Findings = append(d.Findings, entry{Group: pair[0], observation: observation{Reviewer: pair[1], finding: finding{File: "same", Line: 4}}})
+	var d document
+	for _, reviewer := range []string{"a", "b", "c"} {
+		d.Findings = append(d.Findings, entry{Group: "flow", ChallengeFailed: reviewer != "c", observation: observation{Reviewer: reviewer, finding: finding{File: "same", Line: 4}}})
 	}
-	h := feedback{}
+	var h feedback
 	h.learn(d)
-	if !h["a"]["trace"] || !h["b"]["overlap"] || h["c"] != nil {
+	if !h.signals["a"]["trace"] || !h.signals["b"]["overlap"] || h.signals["c"] != nil {
 		t.Fatal(h)
+	}
+}
+
+func TestControlRetryUsesNewestOutcome(t *testing.T) {
+	l := testLedger(t, t.TempDir())
+	save := func(d document) {
+		if err := l.begin(nil, 1); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.finish(data, len(d.Gaps) > 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	miss := []string{"codex controls: supported counterexample=false, unexpected observation=false"}
+	prior := document{Coverage: miss, Gaps: miss}
+	save(prior)
+	h, err := l.feedback(nil)
+	if err != nil || !h.retry["codex"] {
+		t.Fatal(h, err)
+	}
+	save(document{Coverage: []string{"codex controls: supported counterexample=true, unexpected observation=false"}})
+	h, err = l.feedback(&prior)
+	if err != nil || h.retry["codex"] || !h.signals["codex / "+calibrationRole]["control"] {
+		t.Fatal(h, err)
 	}
 }
