@@ -102,7 +102,7 @@ func TestSelfControls(t *testing.T) {
 	}
 	var r report
 	for _, provider := range []string{"codex", "claude"} {
-		r.Findings = append(r.Findings, finding{author: provider, group: control, File: "example-A", Line: 2, Issue: "checks=10 actual=1 required=0 Mixed checks publish.", check: &finding{Issue: "SUPPORTED Any accepts one pass."}})
+		r.Findings = append(r.Findings, finding{author: provider, group: control, File: "example-A", Line: 2, Issue: "checks=10 actual=1 required=0 Mixed checks publish.", check: &finding{File: "example-A", Line: 2, Issue: "SUPPORTED Any accepts one pass."}})
 	}
 	scoreControls(&r)
 	if len(r.Gaps) != 0 {
@@ -113,6 +113,13 @@ func TestSelfControls(t *testing.T) {
 		bad.Issue = invalid
 		if demonstrated(bad) {
 			t.Fatal("invalid counterexample credited")
+		}
+	}
+	for _, wrong := range []finding{{File: "example-B", Line: 2, Issue: "SUPPORTED Correct rule"}, {File: "example-A", Line: 3, Issue: "SUPPORTED Publish"}} {
+		mismatch := r.Findings[0]
+		mismatch.check = &wrong
+		if demonstrated(mismatch) {
+			t.Fatal("wrong control evidence received credit")
 		}
 	}
 	r.Findings[0].check.Issue = "DISPUTED Incorrect"

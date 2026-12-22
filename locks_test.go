@@ -70,3 +70,20 @@ func TestExplicitLockSites(t *testing.T) {
 		t.Fatal("missing callers")
 	}
 }
+
+func TestMultilineLockCandidates(t *testing.T) {
+	var inv inventory
+	files := map[string][]string{
+		"queue.sql": {"-- name: Claim :one", "SELECT * FROM jobs FOR -- claim only available jobs", " NO KEY", " UPDATE SKIP LOCKED;", "-- FOR UPDATE", "-- name: Elect :one", "SELECT pg_try_advisory_xact_lock", " (1);"},
+		"jobs.go":   {"q.Claim(ctx)"}, "leader.go": {"q.Elect(ctx)"},
+	}
+	if err := inv.locks(files, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.lockRegister) != 2 || !strings.Contains(inv.lockRegister[0], "queue.sql:2 ") || !strings.Contains(inv.lockRegister[1], "queue.sql:7 ") {
+		t.Fatal("wrong lock sites", inv.lockRegister)
+	}
+	if len(inv.units) != 1 || inv.units[0].sources["jobs.go"] == nil || inv.units[0].sources["leader.go"] == nil {
+		t.Fatal("lost callers")
+	}
+}

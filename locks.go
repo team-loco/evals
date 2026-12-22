@@ -81,13 +81,23 @@ func (inv *inventory) locks(files map[string][]string, trials []lockTrial) error
 		selected := map[string][]string{file: lines}
 		query := ""
 		var positions []string
+		// Preserve newlines so a split clause belongs to the line where it starts.
+		sql := make([]string, len(lines))
+		for i, line := range lines {
+			sql[i], _, _ = strings.Cut(line, "--")
+		}
+		matches := lockClause.FindAllStringIndex(strings.Join(sql, "\n"), -1)
+		offset := 0
 		for n, line := range lines {
 			if m := queryName.FindStringSubmatch(line); m != nil {
 				query = m[1]
 			}
-			sql, _, _ := strings.Cut(line, "--")
-			if !lockClause.MatchString(sql) {
+			offset += len(sql[n]) + 1
+			if len(matches) == 0 || matches[0][0] >= offset {
 				continue
+			}
+			for len(matches) > 0 && matches[0][0] < offset {
+				matches = matches[1:]
 			}
 			id := fmt.Sprintf("%s:%d", file, n+1)
 			positions = append(positions, id)

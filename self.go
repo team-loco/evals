@@ -105,7 +105,10 @@ func scoreControls(r *report) {
 // Enumerate both failing rows of the two-input truth table. A matching
 // line number alone cannot prove a reviewer understood the failure.
 func demonstrated(f finding) bool {
-	if f.check == nil || !strings.HasPrefix(f.check.Issue, "SUPPORTED ") {
+	if f.check == nil || f.check.File != f.File || f.check.Line != f.Line {
+		return false
+	}
+	if !strings.HasPrefix(f.check.Issue, "SUPPORTED ") {
 		return false
 	}
 	fields := strings.Fields(f.Issue)
