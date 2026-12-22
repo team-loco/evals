@@ -19,7 +19,9 @@ if ! "${clean[@]}" codex login status 2>&1 | grep -q 'Logged in using ChatGPT'; 
   echo "ChatGPT login required. Run codex login on this machine."
   exit 1
 fi
-if ! "${clean[@]}" claude auth status | jq -e '.loggedIn and .authMethod=="claude.ai" and .apiProvider=="firstParty" and (.subscriptionType=="max" or .subscriptionType=="pro")' >/dev/null; then
+# Preflight the same pinned native CLI shipped with the adapter.
+claude="node_modules/@anthropic-ai/claude-agent-sdk-$(node -p 'process.platform+"-"+process.arch')/claude"
+if ! "${clean[@]}" "$claude" auth status | jq -e '.loggedIn and .authMethod=="claude.ai" and .apiProvider=="firstParty" and (.subscriptionType=="max" or .subscriptionType=="pro")' >/dev/null; then
   echo "Claude subscription login required. Run claude auth login on this machine."
   exit 1
 fi

@@ -235,6 +235,18 @@ func run(ctx context.Context) (runErr error) {
 	if opts.store != nil {
 		defer func() { runErr = errors.Join(runErr, opts.store.db.Close()) }()
 	}
+	if *self && previous != nil {
+		opts.failedControls = map[string]bool{}
+		for _, gap := range previous.Gaps {
+			if provider, _, ok := strings.Cut(gap, " controls:"); ok {
+				opts.failedControls[provider] = true
+			}
+		}
+	}
+	opts.history, err = opts.store.feedback(previous)
+	if err != nil {
+		return err
+	}
 	tasks, err := opts.tasks(inv, contextData)
 	if err != nil {
 		return err
@@ -260,6 +272,7 @@ func run(ctx context.Context) (runErr error) {
 	if *self {
 		scoreControls(&combined)
 	}
+	combined.quality()
 	if err := combined.export(inv, rates, *output, previous); err != nil {
 		return err
 	}
@@ -329,6 +342,14 @@ func (a *attempt) execute(parent context.Context, bin, prompt string, u *unit) (
 }
 
 func (u *unit) validate(text string) ([]finding, error) {
+	// Accept a single, fully fenced JSON document. Never extract a plausible
+	// fragment from prose or discard a second answer.
+	text = strings.TrimSpace(text)
+	if body, ok := strings.CutPrefix(text, "```json\n"); ok {
+		if payload, closed := strings.CutSuffix(body, "\n```"); closed {
+			text = payload
+		}
+	}
 	var result review
 	if json.Unmarshal([]byte(text), &result, json.RejectUnknownMembers(true)) != nil || result.Findings == nil {
 		return nil, errors.New("invalid findings JSON")
@@ -338,6 +359,9 @@ func (u *unit) validate(text string) ([]finding, error) {
 		return nil, errors.New("too many brainstorm proposals")
 	}
 	for _, f := range result.Findings {
+		if f.OriginalSeverity != "" || f.EvidenceGroup != "" {
+			return nil, errors.New("reviewer supplied derived metadata")
+		}
 		if err := u.validateBehavior(f.Behavior); err != nil {
 			return nil, err
 		}

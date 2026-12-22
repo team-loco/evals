@@ -191,9 +191,17 @@ Rebuild the binary before evaluating edits. The self-review uses embedded Go sou
 
 GitHub Actions runs deterministic checks for PRs, main pushes and manual dispatch. Its self-review command plans only. The worker regression uses local stub adapters. No hosted step needs a provider secret.
 
+### Automatic review feedback
+
+Before planning, evals reads the last 24 saved reports from the same private cache and an optional explicit baseline. Use a separate cache per trust boundary. A baseline can seed a new cache. Failed JSON selects formatting instructions for that provider and role. Disagreement or missing support adds a caller and counterexample check. Overlapping citations prompt consolidation. A missed release control prompts an exhaustive check. The worker bypasses cached answers for that failed control and its challenge until it passes. Only fixed instructions enter the prompt. No historical source, reviewer prose or generated code is executed or sent back. Changed instructions change the cache key for the affected assignments. An explicit retry after malformed JSON also asks for corrected formatting. A single JSON Markdown fence is accepted only around an otherwise valid document.
+
+Inspect Coverage for the applied signals, known tokens lost to failed attempts, related citations and severity reductions. Challenges run without the author's priority. A material claim supported at its own source line or a neighbouring line stays uncertain without a second location, except for the single-line release controls. A different citation alone cannot establish truth. When supported at a lower priority, the report keeps the initial rating in `originalSeverity`. The `evidenceGroup` field links reviewed claims on the same or adjacent line, including disagreements. Related observations remain individually searchable. Proximity does not establish a shared cause.
+
+The scheduler uses its own self-review cache. Product runs learn from their own cache when next invoked. The worker never modifies source or installs generated instructions. A changed prompt is a trial, not proof of improvement. Compare like-for-like inputs and check the seeded controls, unresolved impacts and failed tokens before trusting a result.
+
 ### Local subscription worker
 
-Use the same signed-in account for the worker and the CLI logins. The foreground worker requires Bash, jq, Node and Claude Code on PATH, the locked npm dependencies and a built evaluator. It checks for a ChatGPT login and a first-party Claude Pro or Max session. The worker strips inherited API keys and cloud configuration, checks the acpx configuration for overrides and stops before review if those checks fail. Keep the account's provider configuration trusted. Login checks cannot determine subscription balances or guarantee how providers bill overages.
+Use the same signed-in account for the worker and the CLI logins. The foreground worker requires Bash, jq, Node on PATH, the locked npm dependencies and a built evaluator. It checks the pinned adapters’ bundled executables for a ChatGPT login and a first-party Claude Pro or Max session. The worker strips inherited API keys and cloud configuration, checks the acpx configuration for overrides and stops before review if those checks fail. Keep the account's provider configuration trusted. Login checks cannot determine subscription balances or guarantee how providers bill overages.
 
 ```sh
 npm ci --ignore-scripts --include=optional

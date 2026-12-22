@@ -38,14 +38,18 @@ func selfReview() (inventory, string, error) {
 		}
 		lines := strings.Split(string(data), "\n")
 		// Keep each test beside its implementation. Both domains need the
-		// common path from source selection through dispatch and reporting.
+		// common path through dispatch and reporting.
 		switch strings.TrimSuffix(strings.TrimSuffix(name, ".go"), "_test") {
 		case "viewer.html", "viewer.test.mjs", "browser.mjs", "browser.test.mjs":
 			// Covered by the viewer review below.
-		case "system", "ideas", "locks", "runtime", "simulation", "impact", "incremental", "windows", "experiment":
+		case "discovery", "system", "ideas", "locks", "runtime", "simulation", "impact", "incremental", "windows", "experiment":
 			system[name] = lines
-		case "main", "review", "discovery", "export", "report", "challenge", "self", "self.md":
-			execution[name], system[name] = lines, lines
+		case "main", "review", "export", "report", "challenge", "self.md":
+			execution[name] = lines
+			// Review shared tests once alongside their implementation.
+			if !strings.HasSuffix(name, "_test.go") {
+				system[name] = lines
+			}
 		default:
 			execution[name] = lines
 		}

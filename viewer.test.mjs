@@ -54,9 +54,9 @@ printf '%s\\n' '${JSON.stringify(update)}' '{"result":{"stopReason":"end_turn","
   const fixture=join(dir,'behavior.json')
   const config=join(dir,'scope.json')
   writeFileSync(config,JSON.stringify({flows:{release:['testdata/broken.txt','go.mod']},reviewFlow:'release',productQuestions:{release:'Should one passing check publish?'}}))
-  const behaviorClaim={...findings[0],issue:'A partial pass can publish.',behavior:{promise:'All checks pass',counterexample:'One of two passes',tradeoff:'Optional checks can block release',decision:'Identify required checks'}}
+  const behaviorClaim={...findings[0],line:1,quote:'requires every required check',issue:'A partial pass can publish.',behavior:{promise:'All checks pass',counterexample:'One of two passes',tradeoff:'Optional checks can block release',decision:'Identify required checks'}}
   const event=f=>JSON.stringify({params:{update:{sessionUpdate:'agent_message_chunk',content:{text:JSON.stringify({findings:[f]})}}}})
-  const verdict=event({...findings[0],issue:'SUPPORTED A partial pass publishes.'})
+  const verdict=event({...findings[0],line:4,quote:'publish_success()',issue:'SUPPORTED A partial pass publishes.'})
   writeFileSync(adapter,`#!/bin/sh
 prompt=$(cat)
 case "$prompt" in
