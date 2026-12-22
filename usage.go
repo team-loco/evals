@@ -69,6 +69,7 @@ type event struct {
 }
 
 type attempt struct {
+	RequestedModel string `json:"requestedModel,omitempty"`
 	Provider, Role string
 	Number         int
 	Models         map[string]tokens

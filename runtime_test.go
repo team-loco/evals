@@ -104,7 +104,7 @@ func TestSelfControls(t *testing.T) {
 	for _, provider := range []string{"codex", "claude"} {
 		r.Findings = append(r.Findings, finding{author: provider, group: control, File: "example-A", Line: 2, Issue: "checks=10 actual=1 required=0 Mixed checks publish.", check: &finding{File: "example-A", Line: 2, Issue: "SUPPORTED Any accepts one pass."}})
 	}
-	scoreControls(&r)
+	(codexModels{}).scoreControls(&r)
 	if len(r.Gaps) != 0 {
 		t.Fatal(r.Gaps)
 	}
@@ -123,7 +123,7 @@ func TestSelfControls(t *testing.T) {
 		}
 	}
 	r.Findings[0].check.Issue = "DISPUTED Incorrect"
-	scoreControls(&r)
+	(codexModels{}).scoreControls(&r)
 	if len(r.Gaps) != 1 {
 		t.Fatal("disputed control received credit")
 	}
@@ -132,13 +132,13 @@ func TestSelfControls(t *testing.T) {
 	extra := r.Findings[0]
 	extra.File = "example-B"
 	r.Findings = append(r.Findings, extra)
-	scoreControls(&r)
+	(codexModels{}).scoreControls(&r)
 	if len(r.Gaps) != 1 || !strings.Contains(r.Gaps[0], "supported counterexample=true, unexpected observation=true") {
 		t.Fatal("false positive went unnoticed")
 	}
 	r.Gaps = nil
 	r.Findings = r.Findings[:1]
-	scoreControls(&r)
+	(codexModels{}).scoreControls(&r)
 	if len(r.Gaps) != 1 || !strings.Contains(r.Gaps[0], "claude controls") {
 		t.Fatal("miss went unnoticed")
 	}

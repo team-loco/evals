@@ -30,6 +30,7 @@ func run(ctx context.Context) (runErr error) {
 	recoverID := flag.String("recover", "", "re-export a completed run by ID to a new -out file")
 	policyFile := flag.String("policy", "", "trusted local scope, budget and security controls")
 	recordsFile := flag.String("assessments", "", "signed control metadata, requires -policy")
+	requireCodex := flag.Bool("require-codex", false, "require the local Codex model pair and prohibit Claude dispatch")
 	self := flag.Bool("self", false, "review the built evaluator and score two release controls")
 	profile := flag.String("profile", "", "plain text review objectives")
 	prices := flag.String("rates", "", "JSON model rates in USD per million tokens")
@@ -235,6 +236,10 @@ func run(ctx context.Context) (runErr error) {
 	if opts.store != nil {
 		defer func() { runErr = errors.Join(runErr, opts.store.db.Close()) }()
 	}
+	opts.models, err = loadRouting(*requireCodex)
+	if err != nil {
+		return err
+	}
 	opts.history, err = opts.store.feedback(previous)
 	if err != nil {
 		return err
@@ -262,7 +267,7 @@ func run(ctx context.Context) (runErr error) {
 		}
 	}
 	if *self {
-		scoreControls(&combined)
+		opts.models.scoreControls(&combined)
 	}
 	combined.quality()
 	if err := combined.export(inv, rates, *output, previous); err != nil {
@@ -309,7 +314,11 @@ func (a *attempt) execute(parent context.Context, bin, prompt string, u *unit) (
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--format", "json", "--json-strict", "--no-fs", "--no-terminal", "--deny-all", "--allowed-tools", "", "--timeout", "270", a.Provider, "exec")
+	args := []string{"--format", "json", "--json-strict", "--no-fs", "--no-terminal", "--deny-all", "--allowed-tools", "", "--timeout", "270"}
+	if a.RequestedModel != "" {
+		args = append(args, "--model", a.RequestedModel)
+	}
+	cmd := exec.CommandContext(ctx, bin, append(args, a.Provider, "exec")...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.WaitDelay = 5 * time.Second
@@ -329,6 +338,11 @@ func (a *attempt) execute(parent context.Context, bin, prompt string, u *unit) (
 	}
 	if parseErr != nil {
 		return nil, parseErr
+	}
+	if a.RequestedModel != "" {
+		if _, ok := a.Models[a.RequestedModel]; !ok || len(a.Models) != 1 {
+			return nil, fmt.Errorf("provider did not confirm requested model %s", a.RequestedModel)
+		}
 	}
 	return u.validate(text)
 }

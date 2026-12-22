@@ -81,8 +81,9 @@ func (inv *inventory) calibration() {
 	}, []assignment{{"codex", calibrationRole, focus}, {"claude", calibrationRole, focus}})
 }
 
-func scoreControls(r *report) {
-	for _, author := range []string{"codex", "claude"} {
+func (m codexModels) scoreControls(r *report) {
+	for _, slot := range []string{"codex", "claude"} {
+		author := m.reviewer(slot)
 		detected, extra := false, false
 		for _, f := range r.Findings {
 			if f.author != author || f.group.name != "release controls" {

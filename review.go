@@ -53,6 +53,7 @@ type task struct {
 }
 
 type options struct {
+	models                      codexModels
 	history                     feedback
 	store                       *ledger
 	bin, goal, cache, epoch     string
@@ -77,6 +78,7 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 			return nil, err
 		}
 		for _, a := range reviewers(u) {
+			a.provider = o.models.reviewer(a.provider)
 			format := rules
 			if a.role == behaviorRole {
 				format = behaviorRules
@@ -97,10 +99,7 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 			t := task{adaptation: note, assignment: a, unit: u, prompt: prompt, key: key}
 			retryControl := a.role == calibrationRole && o.history.retry[a.provider]
 			if u.name == "release controls" && a.role == "challenge" {
-				author := "codex"
-				if a.provider == "codex" {
-					author = "claude"
-				}
+				author := o.models.other(a.provider)
 				retryControl = o.history.retry[author]
 			}
 			if !o.refresh && !retryControl && o.store != nil {
@@ -157,7 +156,8 @@ func (o options) execute(ctx context.Context, t task) report {
 		r.reused++
 	}
 	for n := 1; findings == nil; n++ {
-		a := attempt{Provider: t.provider, Role: t.role + " (" + plain(t.unit.name) + ")", Number: n}
+		provider, model, _ := strings.Cut(t.provider, ":")
+		a := attempt{Provider: provider, RequestedModel: model, Role: t.role + " (" + plain(t.unit.name) + ")", Number: n}
 		token, err := o.store.lease(&t)
 		if err != nil {
 			r.Gaps = append(r.Gaps, "cannot lease "+plain(t.unit.name)+": "+plain(err.Error()))
