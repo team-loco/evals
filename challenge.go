@@ -23,7 +23,7 @@ func verdict(fs []finding) error {
 	return errors.New("expected one explicit challenge verdict")
 }
 
-// A reviewer sees the original context but has a separate session and provider.
+// A reviewer sees the original context but has a separate session and reviewer.
 // Never drop the original claim, even when the challenger disagrees or fails.
 func (o options) challenge(ctx context.Context, r *report, refs string) error {
 	var tasks []task
@@ -31,10 +31,7 @@ func (o options) challenge(ctx context.Context, r *report, refs string) error {
 	first := map[string]*finding{}
 	duplicates := map[*finding]*finding{}
 	for i, f := range r.Findings {
-		other := "codex"
-		if f.author == "codex" {
-			other = "claude"
-		}
+		other := o.models.other(f.author)
 		// Judge the observed constraint without anchoring on an aspirational goal.
 		f.Proposal = stretchQuestion{}
 		f.Severity = ""

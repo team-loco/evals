@@ -37,6 +37,7 @@ type review struct {
 }
 
 type report struct {
+	pendingControls  []string
 	store            *ledger
 	coverage         []string
 	reused, units    int

@@ -39,7 +39,11 @@ func (h *feedback) learn(d document) {
 	for _, a := range d.Attempts {
 		if a.Error == "invalid findings JSON" {
 			role, _, _ := strings.Cut(a.Role, " (")
-			mark(a.Provider+" / "+role, "format")
+			key := a.Provider
+			if a.RequestedModel != "" {
+				key += ":" + a.RequestedModel
+			}
+			mark(key+" / "+role, "format")
 		}
 	}
 	for _, g := range d.Gaps {

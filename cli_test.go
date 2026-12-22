@@ -20,6 +20,7 @@ func TestPartialReportKeepsBothAttempts(t *testing.T) {
 	if data, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, data)
 	}
+	t.Setenv("HOME", dir)
 	adapter := filepath.Join(dir, "acpx")
 	script := `#!/bin/sh
 set -eu

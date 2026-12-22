@@ -21,7 +21,11 @@ if ! "${clean[@]}" codex login status 2>&1 | grep -q 'Logged in using ChatGPT'; 
 fi
 # Preflight the same pinned native CLI shipped with the adapter.
 claude="node_modules/@anthropic-ai/claude-agent-sdk-$(node -p 'process.platform+"-"+process.arch')/claude"
-if ! "${clean[@]}" "$claude" auth status | jq -e '.loggedIn and .authMethod=="claude.ai" and .apiProvider=="firstParty" and (.subscriptionType=="max" or .subscriptionType=="pro")' >/dev/null; then
+args=(-self)
+if [[ -e "$HOME/.config/team-loco/evals/codex.json" ]]; then
+  # If the policy disappears after preflight, never fall back to an unchecked provider.
+  args+=(-require-codex)
+elif ! "${clean[@]}" "$claude" auth status | jq -e '.loggedIn and .authMethod=="claude.ai" and .apiProvider=="firstParty" and (.subscriptionType=="max" or .subscriptionType=="pro")' >/dev/null; then
   echo "Claude subscription login required. Run claude auth login on this machine."
   exit 1
 fi
@@ -32,7 +36,7 @@ fi
 # Keep the logical install path stable across staged upgrades. Include the
 # adapter lockfile in cache identity so dependency changes force fresh work.
 lock=$(shasum -a 256 package-lock.json)
-args=(-self -cache "$state/cache" -acpx "$PWD/node_modules/.bin/acpx" -epoch "${lock%% *}" -retry -max-calls 24)
+args+=(-cache "$state/cache" -acpx "$PWD/node_modules/.bin/acpx" -epoch "${lock%% *}" -retry -max-calls 24)
 if [[ $mode == check ]]; then
   "${clean[@]}" ./evals "${args[@]}" -plan
   exit 0

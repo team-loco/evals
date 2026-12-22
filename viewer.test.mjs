@@ -7,6 +7,7 @@ import {chromium} from 'playwright-core'
 
 // Produce a real export through the CLI. Only the ACP response is synthetic.
 const dir = mkdtempSync(join(tmpdir(), 'evals-browser-'))
+process.env.HOME = dir
 const adapter = join(dir, 'adapter')
 const out = join(dir, 'review.json')
 const message = 'Release bypass <img src=x onerror=alert(1)>'

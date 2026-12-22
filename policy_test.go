@@ -81,6 +81,7 @@ func TestPolicyStopsProvider(t *testing.T) {
 	if b, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%s %v", b, err)
 	}
+	t.Setenv("HOME", d)
 	adapter := filepath.Join(d, "adapter")
 	marker := filepath.Join(d, "called")
 	if err := os.WriteFile(adapter, []byte("#!/bin/sh\necho called >> \"$MARKER\"\n"), 0700); err != nil {

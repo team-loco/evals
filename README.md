@@ -199,6 +199,18 @@ Inspect Coverage for the applied signals, known tokens lost to failed attempts, 
 
 The scheduler uses its own self-review cache. Product runs learn from their own cache when next invoked. The worker never modifies source or installs generated instructions. A changed prompt is a trial, not proof of improvement. Compare like-for-like inputs and check the seeded controls, unresolved impacts and failed tokens before trusting a result.
 
+### Use two Codex models locally
+
+The default pairs Codex with Claude. To keep the same assignments and use only Codex on one machine, create `$HOME/.config/team-loco/evals/codex.json` with two distinct model IDs available to your subscription. Replace the example values with the exact IDs reported by the adapter.
+
+```json
+{"primary":"your-primary-model","secondary":"your-secondary-model"}
+```
+
+Both the CLI and scheduled worker read the file on every new run. The primary model takes the usual Codex assignments and the secondary takes the usual Claude assignments. Each challenges the other in a fresh session. This separates models within one provider. It does not offer cross-provider independence. The worker skips Claude login checks in this mode. The adapter packages stay installed so removing the file restores the original setup on the next run.
+
+Check the identities with `evals -self -plan`. Use `-require-codex` to fail if the policy is missing. The worker enforces this whenever it skips the Claude preflight. The reviewer label and cache key include the model. A malformed configuration stops the run. Missing or mismatched model accounting rejects the answer while retaining the attempt cost. Existing reports keep their original provider identities.
+
 ### Local subscription worker
 
 Use the same signed-in account for the worker and the CLI logins. The foreground worker requires Bash, jq, Node on PATH, the locked npm dependencies and a built evaluator. It checks the pinned adapters’ bundled executables for a ChatGPT login and a first-party Claude Pro or Max session. The worker strips inherited API keys and cloud configuration, checks the acpx configuration for overrides and stops before review if those checks fail. Keep the account's provider configuration trusted. Login checks cannot determine subscription balances or guarantee how providers bill overages.
