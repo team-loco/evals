@@ -97,7 +97,7 @@ func TestFailedVersusDeferredChallenges(t *testing.T) {
 func TestControlRetryUsesNewestOutcome(t *testing.T) {
 	l := testLedger(t, t.TempDir())
 	save := func(d document) {
-		if err := l.begin(nil, 1); err != nil {
+		if err := l.begin(d.Snapshots, 1); err != nil {
 			t.Fatal(err)
 		}
 		data, err := json.Marshal(d)
@@ -115,7 +115,14 @@ func TestControlRetryUsesNewestOutcome(t *testing.T) {
 	if err != nil || !h.retry["codex"] {
 		t.Fatal(h, err)
 	}
-	save(document{Coverage: []string{"codex controls: supported counterexample=true, unexpected observation=false"}})
+	save(document{Snapshots: []string{"embedded evaluator build"}, Coverage: []string{"feedback · codex / release-contract · control", "codex controls: supported counterexample=true, unexpected observation=false"}})
+	for range 25 {
+		save(document{})
+	}
+	h, err = l.feedback(nil)
+	if err != nil || h.retry["codex"] || !h.signals["codex / "+calibrationRole]["control"] {
+		t.Fatal(h, err)
+	}
 	h, err = l.feedback(&prior)
 	if err != nil || h.retry["codex"] || !h.signals["codex / "+calibrationRole]["control"] {
 		t.Fatal(h, err)

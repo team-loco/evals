@@ -54,6 +54,11 @@ func (h *feedback) learn(d document) {
 		provider, _, ok := strings.Cut(line, " controls:")
 		if _, known := h.retry[provider]; ok && !known {
 			h.retry[provider] = slices.Contains(d.Gaps, line)
+			for _, key := range []string{provider + " / " + calibrationRole, provider + " / challenge"} {
+				for _, signal := range retainedSignals(d.Coverage, key) {
+					mark(key, signal)
+				}
+			}
 		}
 	}
 	seen := map[string]string{}
@@ -80,6 +85,19 @@ func (h *feedback) learn(d document) {
 	}
 }
 
+// Carry known control instructions forward after the original miss ages
+// out. A report cannot contribute arbitrary text to a prompt.
+func retainedSignals(coverage []string, key string) []string {
+	for _, note := range coverage {
+		names, ok := strings.CutPrefix(note, "feedback · "+key+" · ")
+		if !ok {
+			continue
+		}
+		return slices.DeleteFunc(strings.Split(names, ", "), func(s string) bool { return s != "control" && s != "format" })
+	}
+	return nil
+}
+
 // Bound history reads even for long-lived local workers. A baseline can seed
 // a fresh cache without copying the old ledger or replaying provider calls.
 func (l *ledger) feedback(previous *document) (feedback, error) {
@@ -90,7 +108,11 @@ func (l *ledger) feedback(previous *document) (feedback, error) {
 		}
 		return h, nil
 	}
-	rows, err := l.db.Query("SELECT report,checksum FROM runs WHERE report IS NOT NULL ORDER BY rowid DESC LIMIT 24")
+	rows, err := l.db.Query(`SELECT report,checksum FROM runs WHERE rowid IN (
+ SELECT rowid FROM runs WHERE report IS NOT NULL ORDER BY rowid DESC LIMIT 24
+) OR rowid = (
+ SELECT max(rowid) FROM runs WHERE report IS NOT NULL AND CAST(snapshots AS TEXT) LIKE '["embedded evaluator %'
+) ORDER BY rowid DESC`)
 	if err != nil {
 		return h, err
 	}
