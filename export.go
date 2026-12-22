@@ -19,10 +19,11 @@ type observation struct {
 
 type entry struct {
 	observation
-	Group      string       `json:"group"`
-	Challenge  *observation `json:"challenge,omitempty"`
-	Anchor     string       `json:"anchor"`
-	Comparison string       `json:"comparison,omitempty"`
+	Group           string       `json:"group"`
+	ChallengeFailed bool         `json:"challengeFailed,omitempty"`
+	Challenge       *observation `json:"challenge,omitempty"`
+	Anchor          string       `json:"anchor"`
+	Comparison      string       `json:"comparison,omitempty"`
 }
 
 type totals struct {
@@ -66,7 +67,7 @@ func (r report) document(inv inventory, rates map[string]rate) document {
 	}
 	for _, f := range r.Findings {
 		anchor := digest([]byte(strings.Join([]string{f.File, strings.TrimSpace(f.Quote), strings.TrimSuffix(f.provider, " (reused)")}, "\x00")))
-		e := entry{observation: observation{f, f.provider}, Group: f.group.name, Anchor: anchor}
+		e := entry{observation: observation{f, f.provider}, Group: f.group.name, Anchor: anchor, ChallengeFailed: f.challengeFailed}
 		e.Issue = f.description()
 		if v := f.check; v != nil {
 			e.Challenge = &observation{*v, v.provider}

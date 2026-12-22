@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,15 +43,17 @@ P0 critical, P1 material, P2 bounded or P3 minor. Cite the numbered source line,
 
 type task struct {
 	assignment
-	unit   *unit
-	key    string
-	prompt string
-	ttl    time.Duration
-	cached []finding
-	target *finding
+	unit       *unit
+	key        string
+	prompt     string
+	ttl        time.Duration
+	cached     []finding
+	target     *finding
+	adaptation string
 }
 
 type options struct {
+	history                     feedback
 	store                       *ledger
 	bin, goal, cache, epoch     string
 	retry, refresh, plan, batch bool
@@ -82,7 +85,8 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 			} else if a.role == "challenge" {
 				format = challengeFormat
 			}
-			prompt := a.focus + "\n" + o.goal + format + references + "\nSources:\n" + string(input)
+			extra, note := o.history.apply(a)
+			prompt := a.focus + extra + "\n" + o.goal + format + references + "\nSources:\n" + string(input)
 			if u.excerpt != 0 {
 				prompt = fmt.Sprintf("Source excerpt %d. Lines may be incomplete.\n", u.excerpt) + prompt
 			}
@@ -90,8 +94,16 @@ func (o options) tasks(inv inventory, references string) ([]task, error) {
 			if u.upstream != "" {
 				key = digest([]byte(key + u.upstream))
 			}
-			t := task{assignment: a, unit: u, prompt: prompt, key: key}
-			if !o.refresh && o.store != nil {
+			t := task{adaptation: note, assignment: a, unit: u, prompt: prompt, key: key}
+			retryControl := a.role == calibrationRole && o.history.retry[a.provider]
+			if u.name == "release controls" && a.role == "challenge" {
+				author := "codex"
+				if a.provider == "codex" {
+					author = "claude"
+				}
+				retryControl = o.history.retry[author]
+			}
+			if !o.refresh && !retryControl && o.store != nil {
 				t.ttl = o.ttl
 				if err := t.readEvidence(o.store.db.QueryRow); err != nil {
 					return nil, err
@@ -156,7 +168,11 @@ func (o options) execute(ctx context.Context, t task) report {
 			r.reused++
 			break
 		}
-		result, err := a.execute(ctx, o.bin, t.prompt, t.unit)
+		prompt := t.prompt
+		if n > 1 && r.Attempts[n-2].Error == "invalid findings JSON" {
+			prompt = "Your last answer failed strict decoding. " + formatHint + "\n" + prompt
+		}
+		result, err := a.execute(ctx, o.bin, prompt, t.unit)
 		if err == nil && t.target != nil {
 			err = verdict(result)
 		}
@@ -203,6 +219,12 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 	}
 	scheduled := make([]task, 0, len(tasks))
 	for _, t := range tasks {
+		if t.adaptation != "" && !slices.Contains(r.coverage, t.adaptation) {
+			r.coverage = append(r.coverage, t.adaptation)
+			if o.plan {
+				fmt.Println(t.adaptation)
+			}
+		}
 		state := "reuse"
 		if t.cached == nil {
 			state = "review"
@@ -267,6 +289,9 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 		state := "reviewed"
 		if len(res.Gaps) > 0 {
 			state = "incomplete"
+			if t.target != nil {
+				t.target.challengeFailed = true
+			}
 		} else if res.reused > 0 {
 			state = "reused"
 		}

@@ -12,9 +12,12 @@ import (
 type finding struct {
 	Behavior         *behavior       `json:"behavior,omitempty"`
 	Proposal         stretchQuestion `json:"proposal,omitzero"`
+	OriginalSeverity string          `json:"originalSeverity,omitempty"`
+	EvidenceGroup    string          `json:"evidenceGroup,omitempty"`
 	provider, author string
 	group            *unit
 	check            *finding
+	challengeFailed  bool
 	Severity         string `json:"severity"`
 	File             string `json:"file"`
 	Line             int    `json:"line"`
@@ -76,6 +79,9 @@ func (r report) print(out io.Writer, rates map[string]rate) error {
 	}
 	sort.SliceStable(r.Findings, func(i, j int) bool { return r.Findings[i].Severity < r.Findings[j].Severity })
 	for _, f := range r.Findings {
+		if f.EvidenceGroup != "" {
+			fmt.Fprintln(&b, "\n", f.EvidenceGroup)
+		}
 		fmt.Fprintf(&b, "\n## %s · %s:%d · %s\n\n%s\n", f.Severity, plain(f.File), f.Line, f.provider, plain(f.description()))
 		if a := f.Behavior; a != nil {
 			fmt.Fprintf(&b, "\n### %s\n\n**User expectation** %s\n\n**What goes wrong** %s\n\n**Tradeoff** %s\n\n**Decision** %s\n", plain(f.group.name), plain(a.Promise), plain(a.Counterexample), plain(a.Tradeoff), plain(a.Decision))

@@ -45,7 +45,7 @@ cp worker/run.sh "$release/worker/"
 cp package.json package-lock.json viewer.html "$release/"
 npm ci --prefix "$release" --include=optional --ignore-scripts --no-audit --no-fund
 go build -o "$release/evals" .
-bin="$(dirname "$(command -v node)")":$(dirname "$(command -v claude)"):$(dirname "$(command -v jq)"):/usr/bin:/bin:/usr/sbin:/sbin
+bin="$(dirname "$(command -v node)")":$(dirname "$(command -v jq)"):/usr/bin:/bin:/usr/sbin:/sbin
 state="$root/runs"
 PATH="$bin" /bin/bash "$release/worker/run.sh" "$state" check
 

@@ -29,16 +29,26 @@ fi
 base=$(dirname "$0")
 touch "$base/called"
 if [ -n "$OPENAI_API_KEY$ANTHROPIC_API_KEY" ];then touch "$base/leaked";exit 2;fi
-cat >/dev/null
-echo '{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"{\"findings\":[]}"}}}}'
+prompt=$(cat)
+case "$prompt" in
+ "Review the two independent examples"*"Evaluate every input combination"*) issue="checks=10 actual=1 required=0 Mixed checks publish." ;;
+ "Act as an independent challenger"*"Mixed checks publish."*) issue="SUPPORTED One passing check allows publication." ;;
+ *) issue="" ;;
+esac
+jq -cn --arg issue "$issue" '
+  (if $issue=="" then [] else [{file:"example-A",line:2,quote:"any(checks)",severity:"P1",issue:$issue}] end) as $claims |
+  {params:{update:{sessionUpdate:"agent_message_chunk",content:{text:({findings:$claims}|tojson)}}}}'
 echo '{"result":{"stopReason":"end_turn","usage":{"totalTokens":0,"inputTokens":0,"outputTokens":0}}}'
 SCRIPT
 chmod +x "$bin/"*
+native="$root/node_modules/@anthropic-ai/claude-agent-sdk-$(node -p 'process.platform+"-"+process.arch')"
+mkdir -p "$native"
+mv "$bin/claude" "$native/claude"
 state="$tmp/private runs"
 if bash "$tmp/current/worker/run.sh" "$state"; then exit 1; fi
 test ! -e "$bin/called"
-sed 's/apiKey/claude.ai/' "$bin/claude" >"$root/login"
-cat "$root/login" >"$bin/claude"
+sed 's/apiKey/claude.ai/' "$native/claude" >"$root/login"
+cat "$root/login" >"$native/claude"
 bash "$tmp/current/worker/run.sh" "$state" check
 test ! -e "$bin/called"
 # Empty results miss both seeded defects. Preserve that partial run and compare on replay.
@@ -50,10 +60,18 @@ rm "$bin/called"
 cp -R "$root" "$tmp/build2"
 ln -sfn "$tmp/build2" "$tmp/current"
 bin="$tmp/current/node_modules/.bin"
-if bash "$tmp/current/worker/run.sh" "$state"; then exit 1; fi
+# The control-specific prompt earns a passing result only after both
+# independent challenges. Unaffected source reviews must stay cached.
+bash "$tmp/current/worker/run.sh" "$state"
+test -e "$bin/called"
+jq -e '(.partial|not) and .baseline and .reused>0 and (.attempts|length)==4 and
+  all(.attempts[]; .Role|endswith("(release controls)")) and
+  ([.coverage[]|select(contains("counterexample=true"))]|length==2)' "$state/latest.json"
+rm "$bin/called"
+bash "$tmp/current/worker/run.sh" "$state"
 test ! -e "$bin/called"
-jq -e '.partial and .baseline and .reused>0 and (.attempts|length)==0' "$state/latest.json"
+jq -e '(.partial|not) and (.attempts|length)==0' "$state/latest.json"
 echo >>"$tmp/current/package-lock.json"
-if bash "$tmp/current/worker/run.sh" "$state"; then exit 1; fi
+bash "$tmp/current/worker/run.sh" "$state"
 test -f "$bin/called"
 jq -e '.reused==0 and (.attempts|length)>0' "$state/latest.json"
