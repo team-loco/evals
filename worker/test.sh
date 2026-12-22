@@ -100,6 +100,9 @@ rm "$bin/called"
 echo '{"primary":"top","secondary":"top"}' > "$routing"
 if bash "$tmp/current/worker/run.sh" "$state"; then exit 1; fi
 test ! -e "$bin/called"
+echo '{"primary":"unattributed","secondary":"second"}' > "$routing"
+if bash "$tmp/current/worker/run.sh" "$state"; then exit 1; fi
+test ! -e "$bin/called"
 
 # A provider returning the wrong model cannot populate the cache.
 echo '{"primary":"unexpected","secondary":"second"}' > "$routing"
@@ -112,3 +115,12 @@ jq -e '(.partial|not) and .reused>0 and any(.attempts[]; .requestedModel=="unexp
   all(.attempts[]; .requestedModel=="unexpected" or (.Role|endswith("(release controls)")))' "$state/latest.json"
 rm "$routing"
 if ./evals -require-codex -self -plan; then exit 1; fi
+
+# A two-call budget defers independent challenges. Replaying must make
+# progress, rather than invalidating both correct answers on every pass.
+echo '{"primary":"top","secondary":"second"}' > "$routing"
+unset OPENAI_API_KEY ANTHROPIC_API_KEY
+for i in 1 2 3 4 5 6; do
+  if ./evals -self -batch -max-calls 2 -acpx "$bin/acpx" -cache "$tmp/tiny" -out "$tmp/$i.json" > /dev/null;then break;fi
+done
+jq -e '(.partial|not) and (.findings|length)==2 and all(.findings[]; .challenge.issue|startswith("SUPPORTED "))' "$tmp/$i.json"

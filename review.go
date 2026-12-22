@@ -236,6 +236,12 @@ func (o options) evaluate(ctx context.Context, tasks []task, r *report) error {
 			}
 		}
 		if state == "pending" {
+			if t.role == calibrationRole {
+				r.pendingControls = append(r.pendingControls, t.provider)
+			}
+			if t.target != nil && t.unit.name == "release controls" {
+				r.pendingControls = append(r.pendingControls, t.target.author)
+			}
 			r.coverage = append(r.coverage, "pending · "+t.provider+" / "+t.role+" · "+t.unit.name)
 		}
 		if state != "pending" {

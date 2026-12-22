@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -84,6 +85,9 @@ func (inv *inventory) calibration() {
 func (m codexModels) scoreControls(r *report) {
 	for _, slot := range []string{"codex", "claude"} {
 		author := m.reviewer(slot)
+		if slices.Contains(r.pendingControls, author) {
+			continue
+		}
 		detected, extra := false, false
 		for _, f := range r.Findings {
 			if f.author != author || f.group.name != "release controls" {

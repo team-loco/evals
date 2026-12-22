@@ -30,7 +30,8 @@ func loadRouting(required bool) (codexModels, error) {
 		return models, err
 	}
 	id := regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	if models.Primary == models.Secondary || !id.MatchString(models.Primary) || !id.MatchString(models.Secondary) {
+	valid := func(name string) bool { return name != "unattributed" && id.MatchString(name) }
+	if models.Primary == models.Secondary || !valid(models.Primary) || !valid(models.Secondary) {
 		return models, errors.New("codex.json requires distinct primary and secondary model IDs")
 	}
 	return models, nil
